@@ -1,0 +1,47 @@
+{
+  "id": "skin-daoying",
+  "name": "倒影外观",
+  "version": "1.0.5",
+  "description": "纸白和墨蓝两种底色对调,配宋体字标和剪影图标。",
+  "category": "skin",
+  "features": [
+    "提供一套「倒影」风格,有浅色和深色。",
+    "助理头像是一张侧脸剪影。"
+  ],
+  "engines": {
+    "selena": "^0.1.4"
+  },
+  "capabilities": [
+    "ui.skin"
+  ],
+  "egress": [],
+  "skins": [
+    {
+      "id": "daoying",
+      "css": "dist/daoying.css",
+      "name": "倒影",
+      "modes": [
+        "light",
+        "dark"
+      ],
+      "bootBg": {
+        "light": "#fbfbfb",
+        "dark": "#0a2748"
+      },
+      "brand": {
+        "wordmark": "倒影",
+        "tagline": "水线之上 · 水线之下",
+        "greeting": {
+          "general": "你好。今天要处理点什么?",
+          "project": "你好。今天想做点什么?"
+        },
+        "greetingName": "倒影",
+        "butlerHeader": {
+          "title": "倒影",
+          "sub": "水线之上 · 水线之下"
+        }
+      },
+      "butlerShell": "panel"
+    }
+  ]
+}

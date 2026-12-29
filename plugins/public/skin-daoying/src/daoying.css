@@ -1,0 +1,1095 @@
+/* 倒影(daoying)外观。
+
+   两态是同一批色在深浅两个底上反过来用,不是同一套色调明暗:浅色是纸白底压墨蓝,深色是墨蓝底压浅蓝。
+
+   真正的色相只有三支:蓝、红、琥珀。绿(--ok)按约束解出来:离天蓝 ≥25°、离朱红 ≥120°、两态对比都 ≥5.5:1。
+   `--info` 直接别名 `--accent`:对这套皮,「可点的蓝」和「提示性的蓝」是同一件事。
+
+   零描边 + 零阴影:分界靠明度差和实色块。所以 `--bw: 0` 之后凡是靠边宽、阴影说话的地方都要另给信号,
+   见下面「浮层挖底」「焦点环」「输入框」几节。
+
+   ⚠️ `--elev-*` 给的是 `0 0 0 0 transparent`,不是 `none`:活动标签写的是
+   `box-shadow: var(--elev-1), 0 0 0 0.5px …`,而 `none` 不能当逗号列表的一项,整条声明会失效。
+
+   ⚠️ 不设 `--wallpaper`:它只在用户传了背景图时有消费者,那时由内联样式给值。 */
+
+/* 应用级 token */
+:root[data-skin='daoying'] {
+  /* ── 浅色档(纸白底)────────────────────────────────────────────────────────── */
+  --bg: #fbfbfb;
+  --panel: #ffffff;
+  --panel-alt: #f1f5f9;
+  /* 壁纸模式下标题栏 / 对话面板 / 预览侧栏读的是这两支,不是 --panel。不覆盖会落回全局中性灰,
+     开着壁纸时墨蓝整个消失。 */
+  --wp-surface: #ffffff;
+  --wp-surface-alt: #f1f5f9;
+  --border: #cddbe8;
+  /* 正文直接用墨蓝本身,不是深灰。12.16:1。 */
+  --text: #0e3663;
+  --muted: #55738d;
+  --icon: #2a5480;
+  /* 天蓝 #a1c7e4 压纸白只有 1.78:1,所以浅色档用保色相压深的蓝。
+     ⚠️ 按 --bg #fbfbfb 解,不是按 --panel #ffffff:深前景压浅底时,底越暗对比越低,更暗的那个才是约束。 */
+  --accent: #1f74ac;
+  --accent-hover: #185d8a;
+  /* ⚠️ `--accent-strong` 是实色底那一档(发送键、主按钮、徽标等),不覆盖就是默认皮的紫。
+     hover 再深一档,白字 9.13:1。 */
+  --accent-strong: var(--accent-hover);
+  --accent-strong-hover: #034c76;
+  /* 选中环的底色,不覆盖就是默认皮的紫。--bw 归零之后 .tv-card.is-sel 那条环不画了,但别处还读它。 */
+  --accent-ring: rgba(31, 116, 172, 0.28);
+  /* 暖黄在浅底上要过 4.5:1 必然变褐,#a75d00 是保色相压到 4.82:1 的落点。
+     err 取洋红不取朱红:两者 ΔE76 只有 16.2,留一支。
+     ok 和深色档的 #5ac0a2 色相只差 0.1°,两态读得出是同一支。 */
+  --warn: #a75d00;
+  --ok: #00775e;
+  --err: #c83a5d;
+  --scm-add: #00775e;
+  --scm-del: #c83a5d;
+  /* info 别名 accent,理由见文件头。 */
+  --info: var(--accent);
+  /* `--danger` 默认是橙红,和洋红 --err 色相不同。别名到 --err,hover 保色相压深。 */
+  --danger: var(--err);
+  --danger-hover: #b6274f;
+  /* 这套皮里没有金,--brand-gold 这个槽位装的是洋红。 */
+  --brand-gold: #d04264;
+  /* 重置券礼盒的金:--brand-gold 在这儿是洋红,礼盒会读成「红、像报错」,所以改用 --warn 琥珀。 */
+  --gift-gold: var(--warn);
+  --brand-grad-a: #0e3663;
+  --brand-grad-c: #d04264;
+  /* 字标不用渐变裁字,`--brand-grad-b` 目前没有消费者;给值是免得别处的同款渐变漏出默认皮的紫。 */
+  --brand-grad-b: #6d9dc4;
+  --brand-sub: var(--muted);
+  /* 品牌标志没有专属色:无底板,直接吃 --accent,跟着明暗翻。--mark-* 只喂默认皮的月牙,不用覆盖。 */
+  --term-bg: #fbfbfb;
+  /* 圆角取小档:几何硬边,但不是方角。 */
+  --r-xs: 3px;
+  --r-sm: 4px;
+  --r-md: 5px;
+  --r-lg: 7px;
+  --r-xl: 9px;
+  --r-pill: 999px;
+  /* --on-accent 写成 var(--bg),不写死 hex:反色字就是那一面的底色本身,两态同一条规则,不会漏改一边。
+     深色档必须改:天蓝 #a1c7e4 上压白字只有 1.78:1,而全局默认是白字。
+     四块实色都要过 4.5。浅色:accent 4.89 / ok 5.34 / err 4.81 / warn 4.82;
+     深色:accent 8.45 / ok 6.80 / err 5.95 / warn 6.96。 */
+  --on-accent: var(--bg);
+  /* 勾选框那条线:取 --border 和 --muted 之间。它不是文字,没有硬阈值(压 --panel 1.84:1)。 */
+  --tc-line: #aac2d6;
+  --tc-hi: var(--accent);
+  --tc-ok: var(--ok);
+  /* ⚠️ --ring-w 不跟着 --bw 归零:它是全界面唯一剩下的轮廓,下面「焦点环」一节还要把几处吃 --bw 的环改吃它。 */
+  --ring-w: 3px;
+  /* 零阴影。⚠️ 不能写 `none`,理由见文件头。 */
+  --elev-1: 0 0 0 0 transparent;
+  --elev-2: 0 0 0 0 transparent;
+  /* ⚠️ 必须带单位,不能写裸 `0`:在 `calc()` / `max()` 里裸 0 是 <number> 不是 <length>,类型不兼容会让
+     整条声明静默失效(例如 `box-shadow: 0 0 0 calc(var(--bw) * 2) …`)。 */
+  --bw: 0px;
+  /* 品牌标志的阴影不走 --elev-*,有自己一支 token。消费处都是单项,给 `none` 是安全的(区别见文件头)。 */
+  --brand-mark-shadow: none;
+  /* 宋体只上界面标题和字标,不上正文。 */
+  --font-display: 'Songti SC', 'STSong', 'Noto Serif SC', serif;
+  --tracking: 0.4px;
+  /* 助理球的底。单值 token,不分两态:助理球的明暗跟皮走,深色那块不重写。 */
+  --butler-orb-bg: #0a2748;
+  /* 三颗光斑走三支色相:亮蓝 → 中蓝 → 洋红。
+     ⚠️ 它们用 `mix-blend-mode: screen`,必须是亮色,而且 `--butler-orb-bg` 要够暗。两态共用这一份。 */
+  --butler-orb-b1: #a1c7e4;
+  --butler-orb-b2: #ed5d7b;
+  --butler-orb-b3: #3b8cc5;
+
+  /* 挂件的绳。只改绳身这三支;`--bh-vine/-leaf/-bloom` 是藤蔓挂件自己的配色,不动。 */
+  --bh-cord: #8eb4d0;
+  --bh-cord-lit: rgba(255, 255, 255, 0.55);
+  --bh-cord-dark: rgba(10, 39, 72, 0.92);
+}
+
+/* ── 深色档(墨蓝底)────────────────────────────────────────────────────────── */
+:root[data-skin='daoying'][data-theme='dark'] {
+  /* 五档蓝从深到浅:#143561、#1b3b5d、#2a3e6a、#2b558b、#3b8cc5,再到 #a1c7e4。
+     --bg 比 --panel 的墨蓝还深一档,否则整个界面是一块平的。 */
+  --bg: #0a2748;
+  --panel: #0e3663;
+  --panel-alt: #2a3e6a;
+  --wp-surface: #0e3663;
+  --wp-surface-alt: #2a3e6a;
+  --border: #2b558b;
+  --text: #eaf2f9;
+  /* ⚠️ --muted 是 #8caecc 不是 #8aabc9:后者在 --panel-alt #2a3e6a 上只有 4.38:1。
+     提明度保色相保 chroma 之后 4.53 / 压 --panel 5.24 / 压 --bg 6.47。 */
+  --muted: #8caecc;
+  --icon: #a1c7e4;
+  /* 深色档的 accent 就是天蓝原色,不压不调。 */
+  --accent: #a1c7e4;
+  --accent-hover: #c4dcef;
+  /* 深色档的 accent 是浅色,当实色底时字是 --on-accent(= --bg 墨蓝)。所以「更强的一档」是更深一点的蓝
+     (#8eb4d0,墨蓝字 6.87:1),hover 才往亮走,和浅色档方向相反。 */
+  --accent-strong: #8eb4d0;
+  --accent-strong-hover: var(--accent-hover);
+  --accent-ring: rgba(161, 199, 228, 0.38);
+  /* 洋红 #ed5d7b 压 --panel 只有 3.74:1,这里保色相(10.6°)提明度到 4.81:1。
+     ⚠️ 按 --panel 解,不是 --bg:浅前景压深底时,底越亮对比越低。琥珀 #ee9f54 是 5.63:1。 */
+  --warn: #ee9f54;
+  --ok: #5ac0a2;
+  --err: #ff7793;
+  --scm-add: #5ac0a2;
+  --scm-del: #ff7793;
+  /* 别名 --accent,和浅色档同一条规则。 */
+  --info: var(--accent);
+  --danger: var(--err);
+  --danger-hover: #ff90a4;
+  --brand-gold: #ed5d7b;
+  /* 同浅色档:礼盒用 --warn 琥珀,不用洋红。 */
+  --gift-gold: var(--warn);
+  --brand-grad-a: #a1c7e4;
+  --brand-grad-b: #6d9dc4;
+  --brand-grad-c: #ed5d7b;
+  --brand-sub: var(--muted);
+  --term-bg: #0a2748;
+  --tc-line: #40628c;
+  /* 深色档不重写 --elev / --bw / --on-accent / --r-* / --font-display,从浅色那块继承。
+     --on-accent 是 var(--bg),--bg 在这一块改了,它自己就翻过去。 */
+}
+
+/* mermaid 的 12 支。
+   ⚠️ 只有 `skins/mermaid-theme.ts` 的 `mermaidPalette()` 用 getComputedStyle 逐支读,而且全有或全无:
+   少一支就整套回落到 mermaid 内置主题,不报错。
+   写成 `var(--xxx)` 别名,皮的 token 改了自动跟。不套同名 token 的几支,理由写在各自旁边。 */
+:root[data-skin='daoying'] {
+  --mmd-bg: var(--panel); /* 图坐在聊天气泡上,所以它的纸就是气泡的面 */
+  --mmd-node: var(--panel-alt); /* 盒子比图底高一档 */
+  --mmd-node-ink: var(--text);
+  /* ⚠️ 不用 --border:节点的边界靠描边表达、不靠填色,而 --border 压节点、压底都太淡。取 --icon。 */
+  --mmd-node-border: var(--icon);
+  --mmd-line: var(--muted); /* 连线不该比节点抢眼,取中间调那档 */
+  --mmd-ink: var(--text); /* 图上的自由文字:边标签 / 子图标题 / 时序消息 */
+  --mmd-label-bg: var(--panel); /* 边标签的底要不透明,把它压着的那根线打断 */
+  --mmd-cluster: var(--bg); /* 子图是面板里凹进去的一口井 */
+  /* ⚠️ 同样不用 --border:子图边框是**信息**("这几个节点是一组"),不是面板描边那种装饰。 */
+  --mmd-cluster-border: var(--muted);
+  /* ⚠️ 不能套同名(那就等于 --panel-alt,和 node 同一个色)—— 时序图的激活块会和节点糊在
+     一起。这里取 --border,它在这套皮里正好是"比 node 再高一档的带"。 */
+  --mmd-alt: var(--border);
+  /* ⚠️ 便签要看着像便签:取 --accent 当便签纸、--bg 当便签字,和 `--on-accent: var(--bg)` 同一条规则。 */
+  --mmd-note: var(--accent);
+  --mmd-note-ink: var(--bg);
+}
+
+/* Monaco 的 20 支,只给深色档。
+   `codePalette()` 全有或全无:浅色档一支都读不到就用内置 vs 主题,而纸白底正好适合它;
+   深色的墨蓝底是 vs-dark 接不住的那个。
+
+   六张持久的底都要过 4.5:1:底 / 当前行 / diff 加行 / 加字 / 减行 / 减字。选区是瞬时态,按 3.0。
+   注释也按 3.0:它本来就该低调。
+
+   ⚠️ 四张 diff 底是不透明色,不是 rgba。底 #0a2748 是饱和蓝,粉色半透明叠上去必然偏紫,没有 alpha 能修。
+   做法是锁住相对亮度、只转色相和彩度,对比度只依赖亮度,所以读数不变。 */
+:root[data-skin='daoying'][data-theme='dark'] {
+  --code-bg: #0a2748; /* = var(--bg) */
+  --code-fg: #eaf2f9; /* = var(--text) */
+  --code-cursor: #a1c7e4; /* = var(--accent) */
+  --code-line-hl: #a1c7e40e; /* 抬升 1.12 */
+  --code-selection: #a1c7e427; /* 抬升 1.40,这几张底里最亮的一张 */
+  --code-gutter: #8caecc; /* = var(--muted) */
+  --code-gutter-active: #eaf2f9; /* = var(--text) */
+  --code-comment: #6a9557; /* 按 3.0,六张底里最差 3.01,见上面那条 ⚠️ */
+  --code-keyword: #6ab1ec;
+  --code-string: #da9c82;
+  --code-number: #b5cea8;
+  --code-type: #3dc9b0;
+  --code-func: #dcdcaa;
+  --code-punct: #dcdcdc;
+  --code-regexp: #e391c1;
+  --code-invalid: #ff8881;
+  --code-diff-add-line: #01362a;
+  --code-diff-add-text: #134739;
+  --code-diff-del-line: #4a2229;
+  --code-diff-del-text: #5b343b;
+  /* 不给 `--term-ansi-*`:终端里跑的是别人的程序,重指整套 ANSI 等于替 ls / git / vim 改配色。
+     同样是全有或全无,一支不给就整套不接管。 */
+}
+
+/* ── 品牌标志 / 助理头像 ─────────────────────────────────────────────────────
+   按图形槽位(`data-slot`)换图。两颗都是单色剪影,走 mask:标志的色接 --accent,跟着明暗走;
+   头像的色接 currentColor(标题栏那颗和抽屉里那颗字色不同),所以图里不带颜色。
+   品牌文字在清单的 skins[].brand。 */
+:root[data-skin='daoying'] svg[data-slot='brand-mark'] > *,
+:root[data-skin='daoying'] svg[data-slot='butler-avatar'] > * {
+  display: none;
+}
+:root[data-skin='daoying'] svg[data-slot='brand-mark'] {
+  display: block;
+  background: var(--accent);
+  mask: url('./art/brand-mark.svg') center / contain no-repeat;
+}
+/* 助理头像:侧脸剪影,不管选了哪个预设、传没传图,这套皮下一律换成它。
+   面板里那颗朝右(镜像),标题栏那颗朝左,两张图在 art/。
+   设置里挑头像的候选不带 data-slot,仍然显原样。
+   ⚠️ 上传的头像是 img:mask 只认 alpha,照片会被剪影裁出来、颜色却是照片的。所以 img 那条用 `content`
+   换成一张透明图,再让背景色 + mask 画剪影。 */
+:root[data-skin='daoying'] [data-slot='butler-avatar'] {
+  display: block;
+  background: currentColor;
+  mask: url('./art/butler-avatar@panel.svg') center / contain no-repeat;
+}
+:root[data-skin='daoying'] [data-slot='butler-avatar'][data-slot-variant='launcher'] {
+  mask-image: url('./art/butler-avatar@launcher.svg');
+}
+:root[data-skin='daoying'] img[data-slot='butler-avatar'] {
+  content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E");
+  border-radius: 0 !important;
+}
+
+/* 这套皮不要顶栏的藤。`.brand__lockup` 是显式尺寸的盒,藏掉不塌版,字标和题注的排法在下面重给。 */
+:root[data-skin='daoying'] svg[data-slot='brand-vine'] {
+  display: none;
+}
+
+/* 「日常」标签选中态的太阳默认吃 `--brand-gold`,而它在这套皮里是洋红。琥珀是 `--warn`,单独接。 */
+:root[data-skin='daoying'] .ptabs__tab--daily.is-active .ptabs__ico {
+  color: var(--warn);
+}
+
+/* 待办清单分段头那颗点 / 日月图标(styles.css `.tv-sect-dot`)默认也吃 `--brand-gold` —— 同一个槽位
+   复用问题:装的是洋红 #ed5d7b,和「逾期」那颗的 `--err` #ff7793 ΔE76 只有 8.9,
+   每一段都像警告、真逾期反而不显。普通段改接 `--accent`;逾期那颗照旧 `--err` —— 第二条要写出来,
+   上面这条 (0,3,0) 比 styles.css 的 `.tv-sect--warn .tv-sect-dot` (0,2,0) 更具体,不写就被盖成蓝的。 */
+:root[data-skin='daoying'] .tv-sect-dot {
+  color: var(--accent);
+}
+:root[data-skin='daoying'] .tv-sect--warn .tv-sect-dot {
+  color: var(--err);
+}
+
+/* ── 按钮图标 ────────────────────────────────────────────────────────────────
+   由构建脚本按 src/glyphs/ 生成 mask 规则,拼在产物末尾(scripts/skin-build.mjs)。
+   没画的图标不进那份表,照常画核心的矢量图。 */
+
+/* 字标用纯色,不用渐变裁字:这套皮里没有渐变;宋体横细竖粗,渐变会让细横笔撞上底色、读成断笔。
+   ⚠️ `-webkit-text-fill-color` 要一起收回 `currentColor`,它优先级高于 `color`,漏了字就是透明的。 */
+:root[data-skin='daoying'] .brand__name {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--text);
+  /* 两个汉字的字号和字距。基线那组值是按拉丁字形定的,汉字会挤成一坨。
+     字距在最后一个字后面也会加一次,`margin-right: -5px` 把它吃掉。 */
+  font-size: 17px;
+  letter-spacing: 5px;
+  margin-right: -5px;
+}
+
+/* 字标 / 题注改成左对齐的两行堆叠。
+   基线的组合框以藤为骨架:字标在左上、题注在右下。藤藏掉之后中间会空一块,所以改回流式布局,
+   width / height 也要放开(120×38 是藤的盒)。 */
+:root[data-skin='daoying'] .brand {
+  align-items: center;
+  gap: 9px;
+}
+:root[data-skin='daoying'] .brand__mark {
+  margin-top: 0;
+}
+:root[data-skin='daoying'] .brand__lockup {
+  /* ⚠️ `flex: none` 和 `white-space: nowrap` 都要有:改成 auto 宽之后它是可收缩的 flex item,
+     汉字之间又能断行,少了会把两个字压成竖排。 */
+  flex: none;
+  width: auto;
+  height: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  white-space: nowrap;
+}
+:root[data-skin='daoying'] .brand__wm {
+  position: static;
+}
+
+/* 题注整行换成宋体正体:基线是 Playfair 斜体,没有汉字字形,会回落到系统字体再被伪斜体切变。 */
+:root[data-skin='daoying'] .brand__sub {
+  position: static;
+  font-family: var(--font-display);
+  font-style: normal;
+  letter-spacing: 2.4px;
+}
+
+/* 新标签页那枚大字,和顶栏字标同一种写法:纯色、宋体正体,字距按字号等比放大。 */
+:root[data-skin='daoying'] .chat__empty-brand {
+  background: none;
+  -webkit-text-fill-color: currentColor;
+  color: var(--text);
+  font-style: normal;
+  letter-spacing: 7px;
+  /* 字距是"字后加空",最后一个字右边会多出 7px,整块看着偏左。负外边距收回来。 */
+  margin-right: -7px;
+}
+
+/* ── 层次 ────────────────────────────────────────────────────────────────────
+   零描边 + 零阴影砍掉的是「浮起」和「状态」的两条主要信号,从这里往下几节是它们的替代品。
+   判据:ΔL* ≥ 2.01 及格、≥ 9.07 舒服;文字一律 4.5:1。
+   ⚠️ 这几组不是可选的装饰,删掉任何一组,对应那一档信号就没有了。 */
+
+/* ── 浮层挖底 + 顶边 ──────────────────────────────────────────────────────────
+   最坏的情形是浮层压在同色的 --panel 上:两边 ΔL* 0,菜单和面板焊成一块。所以浮层退到另一档底色,
+   再加一条 3px 顶边当色块相接的边界。
+   `.turnhud` / `.jumplatest` 是药丸,顶边会变成一道弧,只挖底;`.avy__tag` 是实色徽标,不用动。
+
+   ⚠️ 底色不能写 `var(--panel-alt)`,要用下面这支专用 token。mac 上 styles.css 会在菜单元素自己身上把
+   `--panel-alt` 改写成 8% 的悬停染色,这里读到的就是近乎透明的底;而这套皮又关掉了 backdrop-filter,
+   底下的字会整个透上来。也不能把 `--panel-alt` 重新声明回去,那会连菜单里的行悬停一起改掉。 */
+:root[data-skin='daoying'] {
+  /* 浮层的面专用。值和两态各自的 --panel-alt 相同,但是独立的一支,不会被局部作用域改写。 */
+  --dy-pop-face: #f1f5f9;
+}
+:root[data-skin='daoying'][data-theme='dark'] {
+  --dy-pop-face: #2a3e6a;
+}
+:root[data-skin='daoying'] .gitbranches,
+:root[data-skin='daoying'] .gitmenu,
+:root[data-skin='daoying'] .gitmore,
+:root[data-skin='daoying'] .mention__menu,
+:root[data-skin='daoying'] .tp-qc,
+:root[data-skin='daoying'] .picker__menu,
+:root[data-skin='daoying'] .jumpmenu,
+:root[data-skin='daoying'] .tv-pop,
+:root[data-skin='daoying'] .wp-pop {
+  background: var(--dy-pop-face);
+  border-top: 3px solid var(--border);
+}
+/* 记待办的补全菜单另画了一圈 1px 轮廓(别的皮靠它和录入框分开);这套皮靠挖底 + 顶边分,圈摘掉。 */
+:root[data-skin='daoying'] .tp-qc {
+  box-shadow: none;
+}
+:root[data-skin='daoying'] .turnhud,
+:root[data-skin='daoying'] .jumplatest,
+:root[data-skin='daoying'] .sessfiles {
+  background: var(--dy-pop-face);
+}
+
+/* ── 写死的阴影 ──────────────────────────────────────────────────────────────
+   styles.css 里有一批 `box-shadow` 直接写死 rgba,`--elev-*` 归零对它们没有作用。这里先全部摘掉,
+   再给其中菜单型的补上挖底和顶边(见下一组)。 */
+:root[data-skin='daoying'] .turnhud__pop,
+:root[data-skin='daoying'] .sessfiles__pop,
+:root[data-skin='daoying'] .filepeek,
+:root[data-skin='daoying'] .chat__section > .msg--user,
+:root[data-skin='daoying'] .rewind__btn,
+:root[data-skin='daoying'] .rewind__menu,
+:root[data-skin='daoying'] .ctxgauge[data-tip]:hover::after,
+:root[data-skin='daoying'] .tabtip,
+:root[data-skin='daoying'] .scratch__toolsmenu,
+:root[data-skin='daoying'] .errbox__card,
+:root[data-skin='daoying'] .remote__qr,
+:root[data-skin='daoying'] .remotepop,
+:root[data-skin='daoying'] .vinelab__panel,
+:root[data-skin='daoying'] .runpop,
+:root[data-skin='daoying'] .runpop__menu,
+:root[data-skin='daoying'] .engpop,
+:root[data-skin='daoying'] .bgpop,
+:root[data-skin='daoying'] .engpop__info-tip {
+  box-shadow: none;
+}
+
+/* 菜单 / 浮层型的这几处补挖底和 3px 顶边,判据同上。
+   没进这一组的:`.chat__section > .msg--user` 是气泡、`.rewind__btn` / `.remote__qr` 不是浮层,只摘影;
+   `.vinelab__panel` 有自己的 token;几处小贴士(`.ctxgauge` 的 tooltip、`.engpop__info-tip`、`.tabtip`)
+   落在什么底上不确定,顶边会读成装饰。
+   底色统一走 `--dy-pop-face`,理由同上。 */
+:root[data-skin='daoying'] .turnhud__pop,
+:root[data-skin='daoying'] .sessfiles__pop,
+:root[data-skin='daoying'] .filepeek,
+:root[data-skin='daoying'] .rewind__menu,
+:root[data-skin='daoying'] .scratch__toolsmenu,
+:root[data-skin='daoying'] .errbox__card,
+:root[data-skin='daoying'] .remotepop,
+:root[data-skin='daoying'] .runpop,
+:root[data-skin='daoying'] .runpop__menu,
+:root[data-skin='daoying'] .engpop,
+:root[data-skin='daoying'] .bgpop {
+  background: var(--dy-pop-face);
+  border-top: 3px solid var(--border);
+}
+
+/* ── 时间线里的 diff 卡(「文件改动 diff 块」= 跟随时)──────────────────────────
+   `.diffcard` 的底是 `--panel`,落在同色的时间线上,边框又是 0 宽,没改的上下文行会像散在卡外的字。
+   卡里还要嵌评论框和输入框,三层要各差一档:
+   · 深色:卡取 `--panel` 与 `--panel-alt` 的正中 #1c3a67,卡和时间线 ΔL* 2.07,评论框和卡 2.18。
+   · 浅色:两支只差 ΔL* 3.66,取正中不够分。卡直接退到 #f1f5f9,评论框和输入框对调,三层仍各差 3.66。
+   只管「跟随」那一档(`:not([data-diff-theme])`),另两档有自己的色板。
+   色值写字面量不读 `var(--panel-alt)`,那支会在局部作用域被改写。
+   底边「展开全部」要跟卡同色,不然交界处一道色阶。 */
+:root[data-skin='daoying'] {
+  --dy-diff-face: #f1f5f9;
+}
+:root[data-skin='daoying'][data-theme='dark'] {
+  --dy-diff-face: #1c3a67;
+}
+:root[data-skin='daoying']:not([data-diff-theme]) .diffcard {
+  background: var(--dy-diff-face);
+}
+:root[data-skin='daoying']:not([data-theme='dark']):not([data-diff-theme]) .diffcard {
+  --rv-panel-alt: #ffffff;
+  --rv-panel: #f1f5f9;
+}
+:root[data-skin='daoying']:not([data-diff-theme]) .toolbody:has(.diffcard) .toolbody__more-label {
+  background: var(--dy-diff-face);
+}
+:root[data-skin='daoying']:not([data-diff-theme]) .toolbody:has(.diffcard).is-clipped:hover .toolbody__more-label {
+  background: color-mix(in srgb, var(--text) 6%, var(--dy-diff-face));
+}
+
+/* ── 活动标签的信号:左端一根花橙竖条 ─────────────────────────────────────────
+   3×12px 的实心方块,直接刷 `--dy-flower` 原色,不和底色混:橙和深蓝近似互补,混出来是灰。
+   面积只有 36px²,够当点缀,也避开了圆角处的畸变。
+
+   `--dy-flower` 是独立的一支,不是 `--warn`。#f49d4d 压纸白只有 2.15:1,浅色档保色相压到 4.78:1。
+
+   画在 `.tabbar::after` 上(styles.css「标签条的滑动指示条」),跟着切换滑过去。chrome 风格的外翻圆角
+   已经占用了 `.tab` 自己的两个伪元素。五档标签风格共用这一份:选择器和
+   `[data-tabstyle='editor'/'underline']` 那两条特异度相同、加载更晚,会整条盖掉它们的蓝线。
+
+   活动标签的左内边距从 10px 加到 18px,给竖条腾位置;竖条离标题 6px。 */
+:root[data-skin='daoying'] {
+  --dy-flower: #b25b0b;
+}
+:root[data-skin='daoying'][data-theme='dark'] {
+  --dy-flower: #f49d4d;
+}
+:root[data-skin='daoying'] .tab.is-active {
+  padding-left: 18px;
+}
+:root[data-skin='daoying'] .tabbar::after {
+  content: '';
+  width: 3px;
+  height: 12px;
+  border-radius: 1.5px;
+  background: var(--dy-flower);
+  /* 参照系是 `.tabbar` 容器,所以 --tab-ind-x/y/h 要一起算进去。
+     ⚠️ 竖条尺寸写死 3×12px,不吃 `--tab-ind-w`,「宽度归零就隐身」对它无效。没有活动标签时靠 styles.css 的
+     `.tabbar[data-tab-ind-none]` 藏掉。 */
+  translate: calc(var(--tab-ind-x, 0px) + 9px) calc(var(--tab-ind-y, 0px) + var(--tab-ind-h, 0px) / 2 - 6px);
+}
+
+/* ── 滑行期把竖条收起来 ──────────────────────────────────────────────────────
+   竖条是 `z-index: 2`,非活动标签是 auto,切换的那段时间里它会从沿路每个标签的图标上横着压过去。
+   不能靠「忙的时候不画」解决:撞的是被横穿的标签,不是活动标签自己。也不能抬高非活动标签的 z-index:
+   会打乱 chrome 风格外翻圆角的叠放。
+   ⚠️ 熄要干脆(`transition: none`):竖条一帧能跑 75px,淡出途中照样会压上去。回来时才淡入。 */
+:root[data-skin='daoying'] .tabbar[data-tab-ind-moving]::after {
+  opacity: 0;
+  transition: none;
+}
+
+/* ── 指针停在活动标签上时也让位 ──────────────────────────────────────────────
+   safari 风格把 `.tab__close` 钉在标签左端,和竖条在同一个位置;竖条的层级又在它上面,× 会被压住。
+   指针在标签上时本来就不需要「哪个是当前」的提示,所以收起竖条。
+   只限 safari 风格:其余几档的 × 在右侧。不写 `transition`,沿用上面那条的淡入淡出。 */
+:root[data-skin='daoying'][data-tabstyle='safari'] .tabbar:has(> .tab.is-active:hover)::after {
+  opacity: 0;
+}
+
+/* ── 焦点环从 --bw 换成 --ring-w ─────────────────────────────────────────────
+   有几处焦点环用 `box-shadow` 的 spread 吃 `var(--bw)`,归零就消失。这里逐条覆盖。
+   ⚠️ styles.css 新增这种写法时,这份名单要跟着加。
+   `.msg--user.is-editing` 不是焦点是编辑态,同样会消失,一起改。 */
+:root[data-skin='daoying'] .gitbranches__name:focus,
+:root[data-skin='daoying'] .gitmore__item:focus,
+:root[data-skin='daoying'] .tv-card:focus {
+  box-shadow: inset 0 0 0 var(--ring-w) var(--accent);
+}
+:root[data-skin='daoying'] [data-focus-region]:focus-visible {
+  box-shadow: inset 0 0 0 var(--ring-w) color-mix(in srgb, var(--accent) 45%, transparent);
+}
+:root[data-skin='daoying'] .msg--user.is-editing {
+  box-shadow: 0 0 0 var(--ring-w) var(--accent);
+}
+
+/* ── 装饰环换画法 ────────────────────────────────────────────────────────────
+   这三处空心环(助理球外圈、时间轴「会话分隔」的空心点)也吃 `var(--bw)`,归零后整个元素消失。
+   改用尺寸和填充区分:空心点换成 accent 实心点,靠色相和旁边的工具 / 结果点分开。
+   ⚠️ 带 `.butler-drawer` 前缀的那条和不带的是两份,都要写。 */
+:root[data-skin='daoying'] .butler-orb {
+  box-shadow: none;
+}
+
+/* ── 按钮到面板的那根绳:水线 ────────────────────────────────────────────────
+   基线画的是一根有高光和暗面的圆绳,和这套皮的平涂实块不搭。这里把面板顶边当成水线:绳从上面穿下去,
+   水上是 --accent,水下是 --brand-grad-c,末端 101° 斜切收口。没有渐变光影、描边和阴影,也没有绳结。
+   用 --accent 不用 --bh-cord:这根绳挂在应用自己的底上,而 --bh-cord 不分明暗,浅色档会偏淡。
+   孔口的内环撤掉:孔是面板自己的 mask 挖的,没有环也在。 */
+:root[data-skin='daoying'] .bhang-rig__hole {
+  box-shadow: none;
+}
+/* 水上那一段:实色平带。没有渐变之后线看着更细,所以绳身 3px(基线 2.5);
+   border-radius 归零,2px 圆角在这么窄的条上等于把两条边都磨圆。 */
+:root[data-skin='daoying'] .bhang__line,
+:root[data-skin='daoying'] .bhang__v {
+  width: 3px;
+  border-radius: 0;
+  background: var(--accent);
+}
+/* 顶端是 8×3 的压条,读成「钉在按钮底边上」。⚠️ border-radius 要一起改,基线那条是 50%。 */
+:root[data-skin='daoying'] .bhang__stud {
+  width: 8px;
+  height: 3px;
+  border-radius: 0;
+  background: var(--accent);
+  box-shadow: none;
+}
+/* 水下那一段(复用 .bhang-rig__knot 这个槽位,但它已经不是"结"了):
+   同宽 3px、长 10px 的洋红短带,末端 101° 斜切。
+   ⚠️ 80% 那个拐点 = 2px/10px ⇒ 与水平成 11.3°,正好对上接缝那条 `linear-gradient(101deg)`
+      的分界(101° 的梯度方向 ⇒ 分界线离水平 11°)。改长度就得同步改这个百分比。 */
+:root[data-skin='daoying'] .bhang-rig__knot {
+  width: 3px;
+  height: 10px;
+  border-radius: 0;
+  background: var(--brand-grad-c);
+  box-shadow: none;
+  clip-path: polygon(0 0, 100% 0, 100% 80%, 0 100%);
+}
+/* 两根尾巴是绳结的一部分,这版没有结。 */
+:root[data-skin='daoying'] .bhang-rig__tail {
+  display: none;
+}
+/* 空心点基线是 7px,这颗放大到 10px。margin 跟着往回收,让圆心不动;只改 width / height 的话点会往右下角长,
+   和时间轴那条竖线对不上。圆心由 `--tl-text-mid` 决定(见 styles.css「点对着框里的字」),这里减半径 5。 */
+:root[data-skin='daoying'] .butler-drawer .tl--boundary > .tl__node,
+:root[data-skin='daoying'] .tl--boundary > .tl__node {
+  width: 10px;
+  height: 10px;
+  margin: calc(var(--tl-text-mid, calc(var(--fs-sm) * 0.75)) - 5px) 0 0 0.5px;
+  box-shadow: none;
+}
+:root[data-skin='daoying'] .tl--boundary > .tl__node {
+  background: var(--accent);
+}
+/* ⚠️ 抽屉那份不能用 var(--accent):抽屉的明暗跟皮走、不跟应用主题走。用抽屉自己的 --butler-dot-ink。 */
+:root[data-skin='daoying'] .butler-drawer .tl--boundary > .tl__node {
+  background: var(--butler-dot-ink);
+}
+
+/* ── 输入框的焦点态 ──────────────────────────────────────────────────────────
+   有十几处输入框的 `:focus` 只改 `border-color`,边宽归零之后看不出光标在哪个框里。
+   做法:静息什么都不画,聚焦 = 底色提一档 + 一圈 ring。静息的框和它坐的面 ΔL* 都在 3 以上,不画底边也分得出来。
+   本来就带 `0 0 0 3px var(--accent-ring)` 的几处不在名单里。
+   ⚠️ 提底色用 `background-image` 叠一层,不覆盖 `background-color`:这些框的底各不相同,叠一层 accent 是相对的,
+   压在什么底上都提同一档,明暗也自己翻。 */
+:root[data-skin='daoying'] .settings__input,
+:root[data-skin='daoying'] .settings__search,
+:root[data-skin='daoying'] .search__input,
+:root[data-skin='daoying'] .gitbranches__input,
+:root[data-skin='daoying'] .gitcommit__msg,
+:root[data-skin='daoying'] .attach__search-input,
+:root[data-skin='daoying'] .picker__search,
+:root[data-skin='daoying'] .q-option__input,
+:root[data-skin='daoying'] .npd__input,
+:root[data-skin='daoying'] .perm-card__custom-input,
+:root[data-skin='daoying'] .preview__url-input,
+:root[data-skin='daoying'] .remote__dev-name,
+:root[data-skin='daoying'] .tv-search--head {
+  /* 静息:一条线都不画,靠面差(ΔL* 3.65~5.39)。显式写出来,表示这是有意留白。 */
+  box-shadow: none;
+}
+:root[data-skin='daoying'] .settings__input:focus,
+:root[data-skin='daoying'] .settings__search:focus,
+:root[data-skin='daoying'] .search__input:focus,
+:root[data-skin='daoying'] .gitbranches__input:focus,
+:root[data-skin='daoying'] .gitcommit__msg:focus,
+:root[data-skin='daoying'] .attach__search-input:focus,
+:root[data-skin='daoying'] .picker__search:focus,
+:root[data-skin='daoying'] .q-option__input:focus,
+:root[data-skin='daoying'] .npd__input:focus,
+:root[data-skin='daoying'] .perm-card__custom-input:focus,
+:root[data-skin='daoying'] .preview__url-input:focus,
+:root[data-skin='daoying'] .remote__dev-name:focus,
+:root[data-skin='daoying'] .tv-search--head:focus-within {
+  /* 再高会和「选中行」的 accent 底色撞档;再低在浅色档的白底上提不动。 */
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--accent) 12%, transparent) 0 100%
+  );
+  box-shadow: 0 0 0 var(--ring-w) var(--accent-ring);
+}
+
+/* ── 勾选框 ──────────────────────────────────────────────────────────────────
+   未勾的框是一块实色,不是空心圈。SVG 里的 `<circle>` 改不成方,所以方块由按钮自己的 background 画,
+   圈藏掉,只留勾的 `<path>`,换成 `--on-accent`(绿勾压绿块会看不见)。
+   ⚠️ 尺寸保持 16:所在行的基线对齐按 16 排。`.taskcheck::before` 是透明热区,不用改方。 */
+:root[data-skin='daoying'] .taskcheck {
+  background: var(--tc-line);
+  border-radius: var(--r-xs);
+}
+:root[data-skin='daoying'] .taskcheck:hover {
+  background: var(--tc-hi);
+}
+:root[data-skin='daoying'] .taskcheck.is-done {
+  background: var(--tc-ok);
+}
+:root[data-skin='daoying'] .taskcheck__ring {
+  display: none;
+}
+:root[data-skin='daoying'] .taskcheck:hover .taskcheck__tick {
+  stroke: color-mix(in srgb, var(--on-accent) 55%, transparent);
+}
+:root[data-skin='daoying'] .taskcheck.is-done .taskcheck__tick {
+  stroke: var(--on-accent);
+}
+
+/* ── 助理抽屉「简报」那几条 ──────────────────────────────────────────────────
+   不要共用的底卡,每条用自己左侧的实色竖条。竖条取代圆点,不并列。
+   ⚠️ 竖条颜色不用 `currentColor`:继承来的是正文墨色,画出来是灰杠。直接吃圆点那支色。
+   `.butler__notice--*` 是对话流里的提示,不是这一组,见后面。 */
+:root[data-skin='daoying'] .butler-drawer .butler-brief__items {
+  margin-inline: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+:root[data-skin='daoying'] .butler-drawer .butler-brief__item {
+  padding-left: 9px;
+  border-left: 3px solid var(--butler-accent-deep);
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+}
+:root[data-skin='daoying'] .butler-drawer .butler-brief__dot {
+  display: none;
+}
+
+/* ── git 提交历史「当前分支」徽标 ────────────────────────────────────────────
+   基线靠 `border: var(--bw)` 画框,这里是 0 宽,改用底色说话。
+   只染分支名那一截:合并徽章里 `origin/` 留在外面,所以分「独立徽标」和 `.gitref__name` 两档。
+   用 `--warn` 实色底 + `--on-accent` 反色字(浅色 4.82:1、深色 6.96:1)。不用半透明:字还是蓝色的话,
+   浓度低了看不出琥珀,高了字看不清。`--brand-gold` 在这套皮里是洋红,不能用。 */
+:root[data-skin='daoying'] .gitref--head:not(.gitref--merged) {
+  background: var(--warn);
+  color: var(--on-accent);
+}
+:root[data-skin='daoying'] .gitref--head .gitref__name {
+  background: var(--warn);
+  color: var(--on-accent);
+}
+
+/* ── 对比度补丁 ──────────────────────────────────────────────────────────────
+   深色档的 `--panel-alt` 比 `--panel` 亮,和多数皮相反,所以「字压在 panel-alt 上」是这里最坏的情形。 */
+/* `--muted` / `--err` 压在 `--border` 上当底不够。`--border` 还要当分隔线,不能压深,只把这两处背景换成
+   `--panel-alt`:`.logs__times` 从 3.26 到 4.53(浅色 4.54)。 */
+:root[data-skin='daoying'] .logs__times,
+:root[data-skin='daoying'] .docktab__x:hover {
+  background: var(--panel-alt);
+}
+/* `.docktab__x:hover` 光换底不够:`--err` 压 panel-alt 深色档只有 4.17(浅色 4.54),而 `--err` 是按「压 --panel」
+   解出来的,不能动。这两处都是 hover 态,所以把墨提一档到 `--danger-hover`(深色 4.90、浅色 5.65)。
+   `.tasks__pill-stop:hover` 的底本来就是 --panel-alt,一样处理。 */
+:root[data-skin='daoying'] .docktab__x:hover,
+:root[data-skin='daoying'] .tasks__pill-stop:hover {
+  color: var(--danger-hover);
+}
+/* 还有两处不达标,在皮里改不动:`.engpop__chip--warn` 的底 `--warn-soft` 同时兼做描边色;
+   `.titlebar__badge-dot` 的底是 styles.css 里写死的。 */
+
+/* ── macOS 毛玻璃 ────────────────────────────────────────────────────────────
+   `--frost-*` 只认 data-platform + data-theme,不看皮,也不看壁纸开没开。不覆盖就是默认皮的灰紫玻璃。
+   这里 alpha 全收到 1、关掉 backdrop-filter,两态各自转发本皮的 --panel / --panel-alt / --border。
+   ⚠️ 选择器要写满 `[data-platform='darwin'][data-skin='daoying']`,只写后一半会被 styles.css 那块盖回去。 */
+:root[data-platform='darwin'][data-skin='daoying'] {
+  --frost-veil: #ffffff;
+  --frost-panel: #ffffff;
+  --frost-panel-alt: #f1f5f9;
+  --frost-border: #cddbe8;
+  --frost-popover: #ffffff;
+  --frost-popover-alt: rgba(14, 54, 99, 0.08);
+  --frost-popover-border: #cddbe8;
+}
+:root[data-platform='darwin'][data-skin='daoying'][data-theme='dark'] {
+  --frost-veil: #0e3663;
+  --frost-panel: #0e3663;
+  --frost-panel-alt: #2a3e6a;
+  --frost-border: #2b558b;
+  --frost-popover: #0e3663;
+  --frost-popover-alt: rgba(234, 242, 249, 0.08);
+  --frost-popover-border: #2b558b;
+}
+/* body 的 transparent 是给原生毛玻璃露出来用的,这套皮不要。
+   ⚠️ `:not([data-wallpaper='on'])` 不能省:`background` 是简写,会连 background-image 一起压掉,
+   而这条的特异度比壁纸那条高,壁纸会整个消失。 */
+:root[data-platform='darwin'][data-skin='daoying']:not([data-wallpaper='on']) body {
+  background: var(--bg);
+}
+/* 下拉菜单自己还叠了一层 backdrop-filter 模糊,frost 改实色也压不住 —— 必须一起关掉。 */
+:root[data-platform='darwin'][data-skin='daoying'] .picker__menu,
+:root[data-platform='darwin'][data-skin='daoying'] .mention__menu,
+:root[data-platform='darwin'][data-skin='daoying'] .rewind__menu {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ── 助理抽屉 ────────────────────────────────────────────────────────────────
+   抽屉的明暗由皮定,不跟应用主题走。所以抽屉里用到的每一支都要覆盖,漏一支就会有一档反掉。
+   检查:`node e2e/butler-skin-readiness.mjs`。
+   ⚠️ `--butler-shell-shadow` 是零阴影的例外:抽屉浮在整个界面上,底下是任意内容,没有底可挖,
+   不留落影就没有边界。 */
+:root[data-skin='daoying'] .butler-drawer {
+  --fill-1: rgba(14, 54, 99, 0.055);
+  --hover: rgba(14, 54, 99, 0.095);
+  --border-soft: rgba(14, 54, 99, 0.1);
+
+  --butler-on-accent: var(--on-accent);
+
+  /* 五个功能色:和应用级同名语义 token 的浅色档同值。
+     ⚠️ 写字面值不写 var():抽屉的明暗跟皮走,用 var(--ok) 会在深色主题下翻成深色那支。 */
+  --butler-status-ok: #00775e;
+  --butler-status-danger: #c83a5d;
+  --butler-status-warn: #a75d00;
+  --butler-status-warn-tint: rgba(167, 93, 0, 0.1);
+  --butler-status-danger-tint: rgba(200, 58, 93, 0.1);
+  --butler-status-info: #1f74ac;
+  /* 「金」这个槽位装的是洋红。ink 那档要压在浅玻璃上当文字,#d04264 只有 4.4:1,压深到 #b6274f(6.19:1)。 */
+  --butler-status-gold: #d04264;
+  --butler-status-gold-ink: #b6274f;
+  --butler-status-danger-ink: #c83a5d;
+  --butler-status-ok-ink: #00775e;
+
+  /* 零阴影的例外,理由见这一节开头。 */
+  --butler-shell-shadow: 0 26px 70px -26px rgba(14, 54, 99, 0.35), 0 8px 22px -12px rgba(14, 54, 99, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  --butler-glass-legacy-dark: rgba(42, 62, 106, 0.52);
+  --butler-shell-shadow-legacy-dark: 0 26px 76px -24px rgba(0, 0, 0, 0.7), 0 8px 22px -12px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+
+  --butler-slate-ink: #0e3663;
+  --butler-slate-ink-soft: rgba(14, 54, 99, 0.62);
+  --butler-slate-ink-faint: rgba(14, 54, 99, 0.45);
+
+  /* 接缝的两支色:天蓝 + 洋红。
+     α 取 .42:这条斜切块通宽 4px,是抽屉里 accent 面积最大的一处,再浓会压过标签和输入框。
+     要调就调 α,不要压到 2px:斜切在 2px 高上只横跨约 10px,看不出角度。 */
+  --butler-seam-a: rgba(161, 199, 228, 0.42);
+  --butler-seam-b: rgba(237, 93, 123, 0.42);
+  --butler-seam-shadow-b: 0 1px 10px -6px rgba(31, 116, 172, 0.8);
+  --butler-seam-shadow-t: 0 -1px 10px -6px rgba(31, 116, 172, 0.8);
+
+  --butler-avatar-sheen: radial-gradient(120% 120% at 30% 20%, rgba(255, 255, 255, 0.7), rgba(31, 116, 172, 0.45));
+  --butler-avatar-ink: #0e3663;
+  /* 光晕用饱和的天蓝,不随明暗降饱和:它不是文字,不用为浅底让步。 */
+  /* 光晕改成硬边实色环:静息 0 圈,办事时由 `butler-avatar-pulse` 脉动成 3px。
+     ⚠️ 静息那支写 `0 0 0 0 transparent`,不能写 `none`:它要和 peak 之间做插值。 */
+  --butler-avatar-halo-shadow: 0 0 0 0 transparent;
+  --butler-avatar-halo-shadow-peak: 0 0 0 3px var(--butler-avatar-tint);
+  --butler-avatar-tint: rgba(31, 116, 172, 0.13);
+  --butler-accent-deep: #185d8a;
+  --butler-id-ink: rgba(24, 93, 138, 0.7);
+
+  --butler-input-glass: rgba(241, 245, 249, 0.75);
+  --butler-input-border: rgba(14, 54, 99, 0.08);
+  --butler-input-shine: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+
+  --butler-cta-hover-bg: rgba(255, 255, 255, 0.85);
+  --butler-cta-hover-ink: #0b2b4f;
+  --butler-dot-ink: #185d8a;
+  --butler-msgbubble-gradient: linear-gradient(180deg, #2a88c4, #1f74ac);
+  --butler-headerbtn-bg: rgba(255, 255, 255, 0.62);
+  --butler-headerbtn-border: rgba(14, 54, 99, 0.1);
+  --butler-headerbtn-ink: #0e3663;
+  --butler-headerbtn-hover-bg: rgba(255, 255, 255, 0.7);
+  --butler-sheet-bg: rgba(255, 255, 255, 0.4);
+  /* 零阴影。分域靠 --butler-sheet-bg 那一档色差。 */
+  --butler-sheet-shadow: 0 0 0 0 transparent;
+  --butler-badge-attn-ink: #a75d00;
+  /* 微光那条渐变,三支色走一圈:蓝 → 亮蓝 → 洋红 → 蓝。 */
+  --butler-shimmer-gradient: linear-gradient(90deg, #1f74ac, #3b8cc5, #d04264, #1f74ac);
+  --butler-attn-mr-border: rgba(31, 116, 172, 0.55);
+  --butler-attn-mr-tint: rgba(31, 116, 172, 0.05);
+  --butler-ink-border: rgba(14, 54, 99, 0.28);
+  --butler-ink-tint: rgba(14, 54, 99, 0.035);
+  /* 滚动阴影的墨色。
+     ⚠️ 只写在这条不带 `[data-theme]` 的规则里,深色块不许覆盖:阴影两态都得压暗,翻成浅色就成了一层蒙版。 */
+  --butler-sh-ink: rgba(14, 54, 99, 0.2);
+  --butler-answered-ink: #a75d00;
+
+  --butler-glass: rgba(255, 255, 255, 0.9);
+  --butler-blur: 8px;
+  --butler-ink: #0e3663;
+  /* ⚠️ alpha 是 0.67 不是 0.58:抽屉次要字压在玻璃叠完之后的底上,0.58 只有 3.55:1。 */
+  --butler-ink-soft: rgba(14, 54, 99, 0.67);
+  --butler-ink-faint: rgba(14, 54, 99, 0.42);
+  --butler-ink-wash: rgba(14, 54, 99, 0.06);
+  --butler-ink-wash-strong: rgba(14, 54, 99, 0.11);
+  --butler-head-glow: linear-gradient(180deg, rgba(31, 116, 172, 0.085), rgba(31, 116, 172, 0));
+}
+:root[data-skin='daoying'] .butler-drawer .taskcheck {
+  --tc-line: #aac2d6;
+  --tc-hi: #1f74ac;
+  --tc-ok: #00775e;
+}
+
+/* 深色档的抽屉。这套皮的抽屉跟着应用明暗走:底是墨蓝,抽屉也要沉下去,不是浅色玻璃漂在深色上。 */
+:root[data-skin='daoying'][data-theme='dark'] .butler-drawer {
+  --fill-1: rgba(234, 242, 249, 0.055);
+  --hover: rgba(234, 242, 249, 0.095);
+  --border-soft: rgba(234, 242, 249, 0.1);
+
+  --butler-status-ok: #5ac0a2;
+  --butler-status-danger: #ff7793;
+  --butler-status-warn: #ee9f54;
+  --butler-status-warn-tint: rgba(238, 159, 84, 0.1);
+  --butler-status-danger-tint: rgba(255, 119, 147, 0.1);
+  --butler-status-info: #a1c7e4;
+  --butler-status-gold: #ed5d7b;
+  --butler-status-gold-ink: #ed5d7b;
+  --butler-status-danger-ink: #ff7793;
+  --butler-status-ok-ink: #5ac0a2;
+
+  --butler-shell-shadow: 0 26px 70px -26px rgba(0, 0, 0, 0.55), 0 8px 22px -12px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+
+  --butler-slate-ink: #eaf2f9;
+  --butler-slate-ink-soft: rgba(234, 242, 249, 0.62);
+  --butler-slate-ink-faint: rgba(234, 242, 249, 0.45);
+
+  --butler-avatar-sheen: radial-gradient(120% 120% at 30% 20%, rgba(255, 255, 255, 0.35), rgba(161, 199, 228, 0.4));
+  --butler-avatar-ink: #a1c7e4;
+  /* ⚠️ 深色档的光晕换洋红:底本身就是蓝,蓝光晕压上去看不见。 */
+  /* 同浅色档:硬边实色环。这里的 --butler-avatar-tint 是天蓝一档,压在深玻璃上看得见。 */
+  --butler-avatar-halo-shadow: 0 0 0 0 transparent;
+  --butler-avatar-halo-shadow-peak: 0 0 0 3px var(--butler-avatar-tint);
+  --butler-avatar-tint: rgba(161, 199, 228, 0.13);
+  --butler-accent-deep: #8eb4d0;
+  --butler-id-ink: rgba(161, 199, 228, 0.7);
+
+  --butler-input-glass: rgba(161, 199, 228, 0.08);
+  --butler-input-border: rgba(234, 242, 249, 0.1);
+  --butler-input-shine: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  --butler-cta-hover-bg: rgba(42, 62, 106, 0.7);
+  --butler-cta-hover-ink: #eaf2f9;
+  --butler-dot-ink: #a1c7e4;
+  --butler-msgbubble-gradient: linear-gradient(180deg, #b3d4ec, #8eb4d0);
+  --butler-headerbtn-bg: rgba(42, 62, 106, 0.5);
+  --butler-headerbtn-border: rgba(234, 242, 249, 0.12);
+  --butler-headerbtn-ink: #eaf2f9;
+  --butler-headerbtn-hover-bg: rgba(42, 62, 106, 0.65);
+  --butler-sheet-bg: rgba(42, 62, 106, 0.3);
+  /* 同浅色档:零阴影。 */
+  --butler-sheet-shadow: 0 0 0 0 transparent;
+  --butler-badge-attn-ink: #ee9f54;
+  --butler-shimmer-gradient: linear-gradient(90deg, #a1c7e4, #3b8cc5, #ed5d7b, #a1c7e4);
+  --butler-attn-mr-border: rgba(161, 199, 228, 0.55);
+  --butler-attn-mr-tint: rgba(161, 199, 228, 0.05);
+  --butler-ink-border: rgba(234, 242, 249, 0.28);
+  --butler-ink-tint: rgba(234, 242, 249, 0.035);
+  --butler-answered-ink: #ee9f54;
+
+  --butler-glass: rgba(14, 54, 99, 0.84);
+  --butler-ink: #eaf2f9;
+  --butler-ink-soft: rgba(234, 242, 249, 0.6);
+  --butler-ink-faint: rgba(234, 242, 249, 0.42);
+  --butler-ink-wash: rgba(234, 242, 249, 0.06);
+  --butler-ink-wash-strong: rgba(234, 242, 249, 0.11);
+  --butler-head-glow: linear-gradient(180deg, rgba(161, 199, 228, 0.1), rgba(161, 199, 228, 0));
+}
+:root[data-skin='daoying'][data-theme='dark'] .butler-drawer .taskcheck {
+  --tc-line: #40628c;
+  --tc-hi: #a1c7e4;
+  --tc-ok: #5ac0a2;
+}
+
+/* 助理抽屉的画法(不是配色) */
+
+/* ── 抽屉的玻璃边 ────────────────────────────────────────────────────────────
+   基线摞了五层写死的 rgba(远影、近影、外缘发丝、顶缘高光、内侧描白),`--elev-*` 归零管不到它们。
+   边界交给抽屉和 `--bg` 的明度差。
+   ⚠️ 覆盖的是 `--butler-shadow` 这支变量,不是再写一条 box-shadow,少一次层叠。`--butler-edge` 一起短路。 */
+:root[data-skin='daoying'] .butler-drawer {
+  --butler-edge: 0 0 0 0 transparent;
+  --butler-shadow: 0 0 0 0 transparent;
+  /* 左右内边距。节头也对齐这一支,所以改 token,不改 `.butler-drawer__info` 的 padding,两边不会走散。 */
+  --butler-sh-px: 17px;
+}
+
+/* ── 间距 ────────────────────────────────────────────────────────────────────
+   比基线放宽一档,和 40px 的头像配得上。只改这套皮,styles.css 那几个数是共用的。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__head {
+  padding: 16px 17px 15px;
+  gap: 12px;
+}
+/* ⚠️ 上下内边距必须是 0,留白放进两枚滚动阴影伪元素的高度里。
+   滚动阴影是 sticky 伪元素,钉边是宿主的 content box:内边距有多厚,阴影离真正的裁切边就有多远,
+   会浮在留白正中、压在一行字上。
+   盒子加高了,画的那道渐变仍然是 8 / 16:用 background-size + no-repeat 钉在贴边那一侧。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__info {
+  /* 左右仍由上面的 --butler-sh-px 管。 */
+  padding-top: 0;
+  padding-bottom: 0;
+}
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__info::before {
+  height: 24px;
+  background-size: 100% 8px;
+  background-repeat: no-repeat;
+  background-position: top;
+}
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__info::after {
+  height: 35px;
+  background-size: 100% 16px;
+  background-repeat: no-repeat;
+  background-position: bottom;
+}
+/* 对话态下看板要收干净。上面那条特异度比 styles.css 的 `.butler-drawer.is-chat .butler-drawer__info` 高,
+   一旦又给了非零的上下内边距,收起的盒子就会剩一截,把下面一行字切断。这条兜住。 */
+:root[data-skin='daoying'] .butler-drawer.is-chat .butler-drawer__info {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+/* composer 的左右是写死的,没走 --butler-sh-px,不跟着改会和上面的内容对不齐。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__composer {
+  padding: 10px 17px 13px;
+}
+
+/* ── 抽屉的接缝:101° 斜切的两色块 ───────────────────────────────────────────
+   基线的接缝是两条 border-image,宽度吃 `var(--bw)`,归零之后不画。这里用伪元素铺在现成的内边距里,
+   几何不动。
+   ⚠️ head 复用 `::before`(基线拿它做羽化渐隐,这套皮不要)。composer 不是抽屉的直接子元素,要自己给 `position`。
+   ⚠️ 办事中的动态不能用 `--butler-seam`:那支 @property 是 `inherits: false`,伪元素拿不到父元素动画里的值。
+   这里改成动 `background-position`:渐变做到 240% 宽,任何位置都盖得满,不会露出第二条接缝。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__head::before,
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__composer::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  /* 4px:再粗 accent 的面积就太大,再细斜切看不出角度。 */
+  height: 4px;
+  /* ⚠️ 不能沿用基线的 `z-index: -1`:composer 没有 head 那层 `z-index: 2` 兜底,-1 会沉到 sheet 的背景后面,
+     一个像素都画不出来。接缝铺在内边距里,底下没有内容,0 就够。 */
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(101deg, var(--butler-seam-a) 0 46%, var(--butler-seam-b) 46% 100%);
+  background-size: 240% 100%;
+  background-position: 50% 0;
+}
+:root[data-skin='daoying'] .butler-drawer.is-busy .butler-drawer__head::before,
+:root[data-skin='daoying'] .butler-drawer.is-busy .butler-drawer__composer::before {
+  animation: daoying-seam-slide 3.4s ease-in-out infinite alternate;
+}
+@keyframes daoying-seam-slide {
+  from {
+    background-position: 30% 0;
+  }
+  to {
+    background-position: 70% 0;
+  }
+}
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__head::before {
+  top: auto;
+  bottom: 0;
+}
+/* ⚠️ `:not(.has-thumbs)` 不能省:收起态粘了图时,styles.css 要把它 `position: absolute` 移出流。
+   这条特异度更高,不加限定会打回 relative,画出两个输入框。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__sheet:not(.has-thumbs) > .butler-drawer__composer {
+  position: relative;
+}
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__composer::before {
+  top: 0;
+}
+/* 那两道柔光投影是给"发光线"配的,斜切块不需要 —— 留着就是在硬边旁边再糊一圈。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__head,
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__composer {
+  box-shadow: none;
+}
+/* 月牙是默认皮的品牌标记,藏掉。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__head::after {
+  display: none;
+}
+
+/* ── 抽屉的头像:一块实色剪影 ────────────────────────────────────────────────
+   头像 SVG 吃 `fill="currentColor"`,反色形就是换 color。用 --butler-glass 不用白:深色档的玻璃上白色太跳。 */
+:root[data-skin='daoying'] .butler-drawer .butler-drawer__avatar {
+  background: var(--butler-avatar-ink);
+  color: var(--butler-glass);
+  /* 圆形:形可以圆,边缘是硬的。 */
+  border-radius: 50%;
+  /* 剪影填满 40px 磁贴之后,轮廓最远的一角会探出圆外,裁一刀。 */
+  overflow: hidden;
+}
+/* 剪影本身从 28px 放大填满 40px 磁贴 —— 让上面那刀 `border-radius: 50%` 真正咬到边,
+   裁出前后一致的"圆形头像"效果,而不是圆磁贴里飘着一枚小方贴纸。
+   ⚠️ 选择器认的是**容器**:标题栏那颗(18px,不进这个容器)不跟着放大。
+   `!important` 是给上传头像那条路的:img 的尺寸写在内联 style 上。 */
+:root[data-skin='daoying'] .butler-drawer__avatar [data-slot='butler-avatar'] {
+  width: 40px !important;
+  height: 40px !important;
+}
+
+/* ── 对话里的三档提示 ────────────────────────────────────────────────────────
+   染色底换成左侧一条 3px 实色竖条:染色底上的字只有 4.16~4.37:1,语义改由竖条和字色说。
+   `--info` 那档基线没有底,只补竖条。左侧圆角归零,竖条才贴得平。 */
+:root[data-skin='daoying'] .butler__notice--info,
+:root[data-skin='daoying'] .butler__notice--warn,
+:root[data-skin='daoying'] .butler__notice--error {
+  background: transparent;
+  padding-left: 9px;
+  border-left: 3px solid currentColor;
+  border-radius: 0 var(--r-md) var(--r-md) 0;
+}
+
+/* ── 抽屉的输入框 ────────────────────────────────────────────────────────────
+   静息不画,聚焦提底色,和上面「输入框的焦点态」同一套,只是用抽屉自己的 token。
+   ⚠️ `box-shadow: none` 必须写出来:基线在这一组选择器上压了一道白色内高光。
+   只点输入框那两个,别把卡片也扣上。用 `--butler-accent-deep` 不用 `--accent`:抽屉的明暗跟皮走。 */
+:root[data-skin='daoying'] .butler-drawer .butler__input,
+:root[data-skin='daoying'] .butler-drawer .settings__input {
+  box-shadow: none;
+  /* 输入框是矩形,旁边的 chips 是药丸,圆角分两档。`.butler-chip` / `.pane__header-btn` 这些保持 `--r-pill`。 */
+  border-radius: var(--r-md);
+}
+:root[data-skin='daoying'] .butler-drawer .butler__input:focus,
+:root[data-skin='daoying'] .butler-drawer .settings__input:focus {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--butler-accent-deep) 14%, transparent) 0 100%
+  );
+  /* 抽屉里没有 --accent-ring 的对应支,环色从 --butler-accent-deep 兑,比正文那圈淡一档(38% → 30%):
+     抽屉的底比主界面亮。 */
+  box-shadow: 0 0 0 var(--ring-w) color-mix(in srgb, var(--butler-accent-deep) 30%, transparent);
+}
+
+/* ═══ magit:一条线都不画,徽标是实块,分隔靠明度 ═══════════════════════════════
+   分隔线全走 `--bw`(这套皮是 0),标题条、状态行、菜单自然就没有边。 */
+:root[data-skin='daoying'] .magit {
+  --magit-heading: color-mix(in srgb, var(--accent) 86%, var(--text));
+  --magit-branch: var(--warn);
+  --magit-here: var(--warn);
+  --magit-here-fg: var(--on-accent);
+  --magit-tag: var(--brand-gold);
+  --magit-key: var(--accent);
+  --magit-bar: var(--accent);
+  --magit-cursor: var(--accent);
+  --magit-tint: color-mix(in srgb, var(--accent) 9%, transparent);
+  --magit-hunk: var(--panel-alt);
+  --magit-hunk-cur: color-mix(in srgb, var(--accent) 26%, var(--panel));
+  --magit-chip-r: 3px;
+  --magit-on-line: none;
+}
+:root[data-skin='daoying'][data-theme='dark'] .magit {
+  --magit-tag: #ff8fa6;
+}
+:root[data-skin='daoying'] .f-ref {
+  --chip: color-mix(in srgb, var(--ref) 17%, transparent);
+  color: color-mix(in srgb, var(--ref) 58%, var(--text));
+}
+:root[data-skin='daoying'] .f-ref.f-magit-branch-current {
+  --chip: var(--magit-here);
+  color: var(--magit-here-fg);
+}
+:root[data-skin='daoying'] .mg-row.h-title:not(.is-cur):not(.is-picked) {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 16%, transparent), transparent 62%);
+}
+:root[data-skin='daoying'] .f-magit-section-child-count {
+  color: var(--on-accent);
+  background: var(--accent);
+  border-radius: var(--magit-chip-r);
+}
+:root[data-skin='daoying'] .mg-modeline.is-on {
+  background: color-mix(in srgb, var(--accent) 22%, var(--panel));
+}
+:root[data-skin='daoying'] .mg-key {
+  color: color-mix(in srgb, var(--magit-key) 60%, var(--text));
+  background: color-mix(in srgb, var(--accent) 20%, transparent);
+}

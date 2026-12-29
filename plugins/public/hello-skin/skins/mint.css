@@ -1,0 +1,83 @@
+/* 「薄荷」—— Selena 外观插件的样例皮(plugins/public/hello-skin)。
+ *
+ * 规矩(加载闸,违反任何一条这套皮就不加载,设置页会写明是哪一条、第几行):
+ *   G1 每条规则的第一段选择器都以 `:root` 开头并带 `[data-skin='mint']`(单引号)。
+ *   G2 自己起的全局名(@keyframes / @font-face 字体名 / @property)都带 `mint-` 前缀。
+ *   G3 url() 只许 data:;at-rule 只许 @media @supports @keyframes @font-face @property。
+ *   G4 清单里的 bootBg 必须等于这里 --bg 最终解出来的值(两档分别算)。
+ *   G5 跟随系统的深色块必须和 [data-theme='dark'] 那块一字不差。
+ *   G6 整份 CSS 不超过 4MB。
+ *
+ * 覆盖「锚点 token」(对外承诺稳定的那一批,其余颜色大多从它们派生),再换一枚图标和品牌标志(文件末尾)。
+ */
+
+:root[data-skin='mint'] {
+  --bg: #eef6f2;
+  --panel: #ffffff;
+  --border: #d3e4dc;
+  --text: #1b2a24;
+  --muted: #52655c;
+  --icon: #2f4a3f;
+  --accent: #1b7d59;
+  --accent-hover: #17704f;
+  --accent-ring: rgba(27, 125, 89, 0.24);
+  --accent-strong: #1b7d59;
+  --accent-strong-hover: #17704f;
+}
+
+:root[data-skin='mint'][data-theme='dark'] {
+  --bg: #121b17;
+  --panel: #18231e;
+  --border: #2a3a33;
+  --text: #e3efe9;
+  --muted: #97aba2;
+  --icon: #c3d6cd;
+  --accent: #4fc995;
+  --accent-hover: #6ad9a8;
+  --accent-ring: rgba(79, 201, 149, 0.3);
+  --accent-strong: #237a58;
+  --accent-strong-hover: #1f6f50;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-skin='mint']:not([data-theme='light']) {
+    --bg: #121b17;
+    --panel: #18231e;
+    --border: #2a3a33;
+    --text: #e3efe9;
+    --muted: #97aba2;
+    --icon: #c3d6cd;
+    --accent: #4fc995;
+    --accent-hover: #6ad9a8;
+    --accent-ring: rgba(79, 201, 149, 0.3);
+    --accent-strong: #237a58;
+    --accent-strong-hover: #1f6f50;
+  }
+}
+
+/* ── 图形槽位 ─────────────────────────────────────────────────────────────────
+ * 图标的 <svg> 带 data-glyph="<名字>",品牌图形带 data-slot="<名字>"(名字表见 Selena 的
+ * src/shared/glyph-slots.ts,随插件 API 版本管)。换法:藏掉原来的矢量子元素,在 <svg> 自己身上画图。
+ *
+ *   单色图标 → background: currentColor + mask:仍然跟着字色走(悬停、禁用、深浅色都对)。
+ *   多色图形 → background 直接放图:颜色写死在图里(图片里的 var(--…) 不解析)。
+ *
+ * 图的源文件在 art/ 下;这里的 data URL 是它们 encodeURIComponent 以后的原样
+ * (url() 只许 data:,见文件头 G3)。改图要两处一起改,样例的单测会对这两份。 */
+
+/* 设置那颗齿轮 → 一片叶子(art/leaf.svg) */
+:root[data-skin='mint'] svg[data-glyph='gear'] > * {
+  display: none;
+}
+:root[data-skin='mint'] svg[data-glyph='gear'] {
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2016%2016%22%3E%3Cpath%20d%3D%22M13.5%202.5C7%202.5%202.5%205.5%202.5%2010.5c0%201.2.4%202.2%201%203%20.8-3.5%203.3-6%206.5-7.5-2.6%201.8-4.6%204.3-5.6%207.6.8.6%201.8.9%202.9.9%205%200%206.2-5.5%206.2-12Z%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}
+
+/* 品牌标志 → 薄荷底白叶子(art/brand-mark.svg) */
+:root[data-skin='mint'] svg[data-slot='brand-mark'] > * {
+  display: none;
+}
+:root[data-skin='mint'] svg[data-slot='brand-mark'] {
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%201024%201024%22%3E%3Crect%20width%3D%221024%22%20height%3D%221024%22%20rx%3D%22232%22%20fill%3D%22%231f8a63%22%2F%3E%3Cpath%20fill%3D%22%23eafff5%22%20d%3D%22M780%20240C470%20240%20250%20390%20250%20620c0%2060%2020%20110%2050%20150%2040-170%20160-290%20315-360-125%2085-220%20205-270%20365%2040%2028%2090%2044%20145%2044%20240%200%20290-265%20290-579Z%22%2F%3E%3C%2Fsvg%3E") center / contain no-repeat;
+}

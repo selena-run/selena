@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>zh_CN</string>
+  <!-- 图库里那一行显示的名字。 -->
+  <key>CFBundleDisplayName</key>
+  <string>Selena 待办</string>
+  <key>CFBundleExecutable</key>
+  <string>SelenaWidget</string>
+  <!-- ⚠️ extension 的 id **必须**以宿主 app 的 id 为前缀,系统靠这条认父子关系。
+       宿主是 electron-builder.yml 里的 appId = com.selena.app。 -->
+  <key>CFBundleIdentifier</key>
+  <string>com.selena.app.widget</string>
+  <key>CFBundleInfoDictionaryVersion</key>
+  <string>6.0</string>
+  <key>CFBundleName</key>
+  <string>SelenaWidget</string>
+  <!-- app extension 一律是 XPC!,不是 APPL —— 写错的话 pluginkit 根本不认这个 bundle。 -->
+  <key>CFBundlePackageType</key>
+  <string>XPC!</string>
+  <!-- chronod 会缓存扩展的 descriptor(日志里那句 `Descriptors loaded from cache (N)`),
+       改了 widget 的**配置**(supportedFamilies / containerBackgroundRemovable 这类)之后
+       顶一格版本号是稳妥做法,让它重取。
+       ⚠️ 但别把它当灵丹:2026-09-16 为了查"背景为什么移除不掉"把它从 1 顶到 2,
+       配合 `pluginkit -a` + `killall chronod` 一起做,`supportedRenderSchemes` **纹丝不动**。
+       也就是说那个问题不是 descriptor 缓存造成的,别再往这个方向查第二遍。 -->
+  <!-- ⚠️ 两个版本号都要顶。`pluginkit -mAvvv` 报出来的那个 `com.selena.app.widget(x.y)`
+       是 **ShortVersionString**,不是 CFBundleVersion —— v3~v5 我只顶了后者,pluginkit 那条
+       注册记录的 Timestamp 就一直停在老时间上不刷新。 -->
+  <key>CFBundleShortVersionString</key>
+  <string>1.24</string>
+  <key>CFBundleVersion</key>
+  <string>24</string>
+  <!-- 指向 Assets.xcassets 里的两个颜色资源(由 build-widget.sh 的 actool 编成 Assets.car)。
+       `NSWidgetBackgroundColorName` 是电池那个 appex 唯一比我们多写的外观相关键。
+       ⚠️ 这两个键只有在 Assets.car 真的存在、且里面有同名 colorset 时才有意义。 -->
+  <key>NSWidgetBackgroundColorName</key>
+  <string>WidgetBackground</string>
+  <key>NSAccentColorName</key>
+  <string>AccentColor</string>
+  <!-- Button(intent:) 这种交互式小组件是 macOS 14 起才有的。
+       ⚠️ 2026-09-16 v14 把它和 minos 一起顶到 27.0 试过"新外观按构建年份发"的猜想,
+       卡还是实心,已回退。值由 build-widget.sh 按 $DEPLOY 填,见那边注释。 -->
+  <key>LSMinimumSystemVersion</key>
+  <string>__LSMINIMUM__</string>
+  <key>CFBundleSupportedPlatforms</key>
+  <array>
+    <string>MacOSX</string>
+  </array>
+  <!-- DT* 这一组:spike 第四轮做过 A/B(加了 vs 不加),对 chronod 收不收这个扩展
+       **没有任何影响**。留着只是因为手搓的 bundle 缺这些键会让公证/日志工具少一半上下文,
+       不是因为它是必需的。build-widget.sh 会按实际 SDK 把值填进去。 -->
+  <key>DTPlatformName</key>
+  <string>macosx</string>
+  <key>DTSDKName</key>
+  <string>__DTSDKNAME__</string>
+  <key>DTPlatformVersion</key>
+  <string>__DTPLATFORMVERSION__</string>
+  <!-- ⚠️ 别再加 `EXAppExtensionAttributes`(ExtensionKit 那一组)。我按猜测加过一轮,是错的:
+       2026-09-16 实测,这台机器上**所有**苹果自带 widget(Calculator/Tips/Reminders/
+       BatterySettings,全是 SDK 27 编的)一个都没写那组,只写 NSExtension。走哪条 bootstrap
+       路径不由 plist 决定,由**链接入口点**决定 —— 见 build-widget.sh 里 `-e _NSExtensionMain`
+       那一段。加了那组既没用也不无害:它会让人以为根因在 plist 上,又白查一轮。 -->
+  <key>NSExtension</key>
+  <dict>
+    <!-- 这一条决定它是「哪种」扩展。widget 的扩展点没有 NSExtensionPrincipalClass,
+         入口由 @main 的 WidgetBundle 提供。 -->
+    <key>NSExtensionPointIdentifier</key>
+    <string>com.apple.widgetkit-extension</string>
+  </dict>
+</dict>
+</plist>

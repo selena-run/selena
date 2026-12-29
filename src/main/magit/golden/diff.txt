@@ -1,0 +1,57 @@
+9 files changed, 7 insertions(+), 4 deletions(-)
+a.txt                        |   4 ++--
+b.js                         |   2 +-
+bin.dat                      | Bin 7 -> 8 bytes 
+gone.txt                     |   1 -
+local.txt                    |   2 ++
+mode.sh                      |   0 
+old-name.txt => new-name.txt |   0 
+new.txt                      |   1 +
+t.txt                        |   1 +
+
+modified   a.txt
+@@ -1,6 +1,6 @@
+ line 1
+ line 2
+-line 3
++line three
+ line 4
+ line 5
+ line 6
+@@ -27,7 +27,7 @@ line 26
+ line 27
+ line 28
+ line 29
+-line 30
++line thirty
+ line 31
+ line 32
+ line 33
+modified   b.js
+@@ -1,4 +1,4 @@
+ function foo() {
+-  const x = 1
++  const x = 2
+   return x
+ }
+modified   bin.dat (binary)
+deleted    gone.txt
+@@ -1 +0,0 @@
+-del
+new file   local.txt
+@@ -0,0 +1,2 @@
++local
++st
+modified   mode.sh
+old mode 100644
+new mode 100755
+renamed    old-name.txt -> new-name.txt
+rename from old-name.txt
+rename to new-name.txt
+new file   new.txt
+@@ -0,0 +1 @@
++n
+new file   t.txt
+@@ -0,0 +1 @@
++t
+

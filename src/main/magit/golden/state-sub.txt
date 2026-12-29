@@ -1,0 +1,23 @@
+Head:     c2 add modules
+Push:     fork/c2 does not exist
+Tag:      v1.0 (7)
+
+Unstaged changes (1)
+modified   mod
+@@ -1 +1 @@
+-Subproject commit 1124a0e6709b7e30e409e48c9ec144a13b637461
++Subproject commit daee3369ca4f144763f2695294b6c980caa32bd8
+
+Stashes (1)
+stash@{0} On main: my stash
+
+Recent commits
+4a45a80 c2 add modules
+bbfd738 c2 more
+85cd454 c2 edit
+766f9ad main Local commit
+650c577 Merge branch 'topic'
+91c13af fork/main Second commit
+d30b7c5 topic Topic work
+d94b33a v1.0 Initial commit
+

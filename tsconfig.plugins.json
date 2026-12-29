@@ -1,0 +1,22 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  // 插件源码(plugins/<组>/*/src;本地插件共用的代码在 plugins/lib)。插件跑在 utilityProcess 里,
+  // 只能用 node 内置 + plugin-api + shared(方案 §4.3 B1):types 里**不给 electron**,哪个插件
+  // import 了 electron 当场红(边界测试 plugins-boundary 另外按 import 路径再拦一道)。
+  // plugins/public/*(hello):第三方插件样例,免构建的 CommonJS + JSDoc 类型(`// @ts-check`)。allowJs / checkJs
+  // 只为它们开 —— 上面几处都是 .ts,没有 .js 会被顺带检查;样例和 plugin-api 对不上时在这里红,不等用户抄了才发现。
+  "include": [
+    "plugins/*/*/src/**/*",
+    "plugins/lib/**/*",
+    "src/plugin-api/**/*",
+    "plugins/public/*/*.cjs",
+    "plugins/public/*/*.ts"
+  ],
+  "compilerOptions": {
+    "noImplicitAny": true,
+    "allowJs": true,
+    "checkJs": true,
+    "lib": ["ESNext"],
+    "types": ["node"]
+  }
+}

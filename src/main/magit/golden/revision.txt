@@ -1,0 +1,20 @@
+main 766f9ad681bad0664bc15da0e2bdba038ea06acd
+Author:     Tester <t@example.com>
+AuthorDate: Sun Dec 20 10:00:00 2026 +0800
+Commit:     Tester <t@example.com>
+CommitDate: Sun Dec 20 10:00:00 2026 +0800
+
+Parent:     650c577 Merge branch 'topic'
+Merged:     main topic
+Contained:  main
+Follows:    v1.0 (4)
+
+Local commit
+
+1 file changed, 1 insertion(+)
+local.txt | 1 +
+
+new file   local.txt
+@@ -0,0 +1 @@
++local
+

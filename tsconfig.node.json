@@ -1,0 +1,32 @@
+{
+  "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
+  "include": [
+    "electron.vite.config.*",
+    "src/main/**/*",
+    "src/preload/**/*",
+    "src/shared/**/*",
+    "src/plugin-api/**/*"
+  ],
+  // 渲染层专用的 shared 模块(碰 document / window),不当 node 项目的根文件 —— 它们由
+  // tsconfig.web / tsconfig.mobile 全量检查。⚠️ exclude 只是"不当根",main 哪天真 import 了
+  // 它们照样会被拉进编译、照样在纯 ESNext lib 下红 —— 这正是这道绊线的用法。
+  // ⚠️ preview-bridge.**ts** 不在这张单子上,这是刻意的:主进程真的 import 它
+  // (html-preview.ts 注那段脚本),而它本身只有常量和类型 —— 一个 DOM 符号都不许碰,
+  // 越界就该在这儿红。碰 document/window 的只有它那份 jsdom 单测(脚本真跑起来那一份)。
+  "exclude": [
+    "src/shared/mermaid.ts",
+    "src/shared/mermaid.test.ts",
+    "src/shared/mermaid-pipe-label-fix.test.ts",
+    "src/shared/voice-pcm.ts",
+    "src/shared/preview-bridge.test.ts"
+  ],
+  "compilerOptions": {
+    "composite": true,
+    "noImplicitAny": true,
+    // ⚠️ 收窄 lib:基座不设 lib,tsc 按 target 默认给 **esnext.full(含 DOM)** —— 于是主进程
+    // import 一个碰 document 的模块(shared/mermaid.ts 头注禁的正是这个)typecheck 照样绿,
+    // 炸在运行时。收成纯 ESNext 后,越界当场编译红。渲染层专用的 shared 模块见 include 下的排除。
+    "lib": ["ESNext"],
+    "types": ["electron-vite/node", "node"]
+  }
+}

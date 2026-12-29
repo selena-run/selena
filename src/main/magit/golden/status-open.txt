@@ -1,0 +1,71 @@
+Head:     main Local commit
+Merge:    origin/main Upstream only commit
+Push:     fork/main Second commit
+Tag:      v1.0 (4)
+
+Untracked files (2)
+unt/
+untracked 中文.txt
+
+Unstaged changes (4)
+modified   a.txt
+@@ -1,6 +1,6 @@
+ line 1
+ line 2
+-line 3
++line three
+ line 4
+ line 5
+ line 6
+@@ -27,7 +27,7 @@ line 26
+ line 27
+ line 28
+ line 29
+-line 30
++line thirty
+ line 31
+ line 32
+ line 33
+modified   b.js
+@@ -1,4 +1,4 @@
+ function foo() {
+-  const x = 1
++  const x = 2
+   return x
+ }
+modified   bin.dat (binary)
+modified   mode.sh
+old mode 100644
+new mode 100755
+
+Staged changes (4)
+deleted    gone.txt
+@@ -1 +0,0 @@
+-del
+modified   local.txt
+@@ -1 +1,2 @@
+ local
++st
+renamed    old-name.txt -> new-name.txt
+rename from old-name.txt
+rename to new-name.txt
+new file   new.txt
+@@ -0,0 +1 @@
++n
+
+Stashes (1)
+stash@{0} On main: my stash
+
+Unpushed to fork/main (3)
+766f9ad main Local commit
+650c577 Merge branch 'topic'
+d30b7c5 topic Topic work
+
+Unmerged into origin/main (3)
+766f9ad main Local commit
+650c577 Merge branch 'topic'
+d30b7c5 topic Topic work
+
+Unpulled from origin/main (1)
+1124a0e origin/main Upstream only commit
+

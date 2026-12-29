@@ -1,0 +1,52 @@
+name: CI
+
+# 最小可行 CI,两块:
+#   1) `npm run verify`(typecheck + lint + test)—— 纯 node,不需要显示器。
+#   2) `e2e:smoke` + `e2e:invisible`(护栏自检本身)—— 需要真的起一个 Electron 窗口,
+#      Linux runner 没有显示器,靠 xvfb-run 给一个假的。
+# 全量 `npm run e2e:all`(82+ 支探针)刻意**不**放进来:没在 runner 上实测过
+# 耗时和稳定性之前就放进 push 门禁,多半是加了一个没人敢看的红灯。
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: typecheck + lint + test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run verify
+
+  e2e-guardrails:
+    name: e2e smoke + invisible-probe(护栏自检)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      # Electron 在无显示器的 Linux runner 上起不来窗口;xvfb-run 给一块假屏幕。
+      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      # 两支探针都会自己判 out/ 是不是这份 src 的产物(build-if-stale 的 stamp 机制),
+      # stamp 不存在或过期就直接报错退出——这里先跑一遍把 stamp 写新,而不是分别在
+      # 每支探针里各撞一次「先构建」的错误提示。
+      - run: node e2e/build-if-stale.mjs
+      - run: xvfb-run -a npm run e2e:smoke
+      - run: xvfb-run -a npm run e2e:invisible

@@ -1,0 +1,7 @@
+{
+  "name": "@selena/foreground",
+  "private": true,
+  "version": "0.2.0",
+  "description": "Selena 插件:前台应用记录(macOS)。构建:在仓库根目录 node scripts/build-plugins.mjs foreground",
+  "main": "dist/main.cjs"
+}

@@ -1,0 +1,37 @@
+Head:     650c577 Merge branch 'topic'
+Tag:      v1.0 (3)
+
+Bisecting: (no saved bisect output)
+It appears you have invoked `git bisect' from a shell.
+There is nothing wrong with that, we just cannot display
+anything useful here.  Consult the shell output instead.
+
+Bisect Rest (6)
+bbfd738 * c2 c2 more
+85cd454 * c2 edit
+766f9ad * main Local commit
+650c577 *   @ Merge branch 'topic'
+        |\  
+d30b7c5 | * topic Topic work
+        |/  
+91c13af * fork/main Second commit
+
+Bisect Log (3)
+git bisect start
+
+git bisect bad bbfd7389599d27a5c16977792358363454d54c05
+bbfd738 bad c2 more
+
+git bisect good d94b33af1ab022ffecde5205f20d888c3994124c
+d94b33a good Initial commit
+
+
+Stashes (1)
+stash@{0} On main: my stash
+
+Recent commits
+650c577 @ Merge branch 'topic'
+91c13af fork/main Second commit
+d30b7c5 topic Topic work
+d94b33a v1.0 Initial commit
+

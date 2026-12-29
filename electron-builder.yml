@@ -1,0 +1,119 @@
+# 本机部署用的打包配置(electron-builder)。目标是「装到 /Applications 自己用」,
+# 不是对外分发 —— 所以没有公证(notarize)、没有自动更新、默认只出 .app 目录。
+#
+# 两条刻意的取舍:
+#  ① asar: false ——「不打成一个包」。SDK 会 spawn 一个 245MB 的原生 claude
+#     二进制(node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude),
+#     node-pty 还要 dlopen 一个 .node;这两类文件必须是磁盘上的真实路径。用
+#     asar + asarUnpack 也能绕,但 require.resolve 拿到的仍是 app.asar 里的虚
+#     路径,exec 时是否被 Electron 改写取决于版本细节 —— 本机自用不值得赌。
+#  ② 不签名 + 事后 ad-hoc 签(见 scripts/package.sh)。这台机器上
+#     `security find-identity` 是 0 个证书;Apple Silicon 上完全没签名的 .app
+#     根本起不来,所以由脚本用 `codesign --sign -` 补一次。
+appId: com.selena.app
+productName: Selena
+copyright: Copyright © The Selena Authors
+
+directories:
+  output: dist
+  buildResources: resources
+
+asar: false
+npmRebuild: true # node-pty 没有 Electron ABI 的预编译产物,交给 builder 重建
+
+files:
+  - out/**
+  - resources/icon.*
+  - package.json
+  # P4-5(2026-09-06):这里以前有 6 行手工黑名单(monaco-editor/@xterm/@mdxeditor/
+  # react-markdown/remark-gfm/github-markdown-css),排掉的理由是"只在渲染层用、已被
+  # Vite 打进 out/renderer 的 chunk 里,再拷一份 node_modules 纯属浪费"。
+  # 根治的做法不是继续加黑名单,是把这类包挪进 devDependencies ——
+  # electron-builder 打包时只收 dependencies 声明的那棵树,devDependencies 天生
+  # 不进产物,不需要在这里手工排除。react/react-dom 一直是这个模式(它俩从来没
+  # 在这份黑名单里出现过),这次照抄,把上面 6 个 + mermaid/@mermaid-js/layout-elk/
+  # dompurify/marked/monaco-editor-nginx 一并挪过去(package.json 的 P4-5 那行)。
+  # ⚠️ 加新的 dependency 前先确认它不是主进程 require 的:主进程走
+  # externalizeDepsPlugin,那些包必须留在 node_modules 里
+  # (目前是 @anthropic-ai/claude-agent-sdk / jsqr / node-pty / pinyin-pro / ws / zod)。
+  # pinyin-pro 看着像渲染层的拼音筛选库,但 main/log-bus.ts 会 import
+  # shared/logs.ts,那边顶部 import 了 shared/pinyin.ts,它又 import 了
+  # `pinyin-pro`——这条链路是真实(非 type-only)的 import,externalizeDepsPlugin
+  # 不会把它打包进 main 的产物,而是原样留一句 require('pinyin-pro'),所以它必须
+  # 物理留在 node_modules 里,挪去 devDependencies 会导致主进程一启动就找不到这个
+  # 模块(logs.ts 是核心基础设施,加载得很早)。P4-3 之前没人发现这条隐藏的主进程
+  # 依赖,这次顺手排查 emacs 模块的 shared→main 可达性时才连带查出来的。
+  # svgbob-wasm 也**必须留着**,而且理由更硬:主进程不是 require 它,是
+  # readFileSync 它那个 458 KB 的 .wasm(src/main/svgbob.ts)。排掉它的症状不是
+  # 崩溃,而是所有 ```svgbob 图静默退回代码块 —— 只有那条 skip 文案能看出来。
+
+# 执行节点(colima harness)的 bundle —— **数据文件**,不是被 require 的代码:
+# 主进程把它 scp 进 VM 再由 VM 里的 node 跑(见 src/main/harness/colima-node.ts)。
+#
+# 为什么走 extraResources 而不是往上面的 `files` 里加 `dist/harness-node/**`:
+#  ① `directories.output` 也是 `dist` —— 让「被打进去的内容」和「builder 的输出目录」共用一个父目录,
+#     是在赌 builder 对它的处理顺序,脆。extraResources 与 output 毫无耦合。
+#  ② 它要 scp 出去,放 Contents/Resources/ 比塞进 app/ 语义正(app/ 是要被加载的代码)。
+# 落点 = `Selena.app/Contents/Resources/harness-node/selena-harness-node.cjs`,
+# 由 colima-node.ts 的 `bundleSearchPaths()` 按 `process.resourcesPath` 找到(单测钉住这个落点)。
+#
+# ⚠️ 产物得先存在:`scripts/package.sh` 在 `npm run build` 之后跑 `npm run build:harness-node`。
+# 少了那一步,这里会静默拷 0 个文件 —— 于是装好的 Selena 里切 colima 就报「找不到 bundle」。
+extraResources:
+  - from: dist/harness-node
+    to: harness-node
+    filter:
+      - '*.cjs'
+  # 法定节假日的内置种子(holiday-cn 原文件,一年一个)。运行时由 main/holidays.ts 拷进
+  # userData/holidays-cn/ 再按周联网刷新 —— .app 是只读的,刷新写不回这里。
+  - from: resources/holidays-cn
+    to: holidays-cn
+    filter:
+      - '*.json'
+  # 自带插件(方案 设计文档 §4.1):每个插件只要「清单 + dist/main.cjs
+  # (+ README)」,源码不进包。由 scripts/package.sh 调 scripts/stage-distribution.mjs 按发行配置(--profile)
+  # 只收列出的那几个 —— 公共包(scripts/profiles/public.json)一个不列,这个目录是空的。
+  # 落点 = Contents/Resources/plugins/<id>/,主进程 src/main/plugins/index.ts 的 builtinDirs() 按
+  # process.resourcesPath/plugins 找。
+  - from: dist/bundled-plugins
+    to: plugins
+  # 发行配置本身(默认插件源等),同一步写出;没有发行配置时目录是空的、不拷任何文件。
+  # 落点 = Contents/Resources/distribution.json,主进程 src/main/plugins/distribution.ts 读。
+  - from: dist/distribution
+    to: .
+    filter:
+      - distribution.json
+  # 本项目自己的许可(Apache-2.0 第 4 条:再分发要附许可原文和 NOTICE)。落 Contents/Resources/ 根上;
+  # Electron 自己的两份(LICENSE.electron.txt / LICENSES.chromium.html)electron-builder 本来就放。
+  # ⚠️ 依赖的许可汇总(渲染层打包剥掉了许可头)还没做,对外发安装包之前要补。
+  - from: LICENSE
+    to: LICENSE
+  - from: NOTICE
+    to: NOTICE
+
+mac:
+  category: public.app-category.developer-tools
+  # `selena://` 深链 —— 通知中心小组件那个 `+` 和「打开 Selena」靠它回到 app。
+  # 这一段会变成 Info.plist 里的 CFBundleURLTypes(= 让系统知道有这个 scheme);
+  # 「谁是默认打开方」是另一件事,由 src/main/index.ts 的 setAsDefaultProtocolClient 说。
+  # 认得的动作只有两条,白名单在 src/main/selena-url.ts(那里也写了为什么不能往里加)。
+  protocols:
+    - name: Selena
+      schemes: [selena]
+  icon: resources/icon.icns
+  identity: null # 交给 scripts/package.sh 做 ad-hoc 签名
+  # 本机自用:不开 hardened runtime,免得还要配 entitlements 才能 spawn 子进程
+  hardenedRuntime: false
+  gatekeeperAssess: false
+
+win:
+  icon: resources/icon.ico
+  target: dir
+
+linux:
+  icon: resources/icon.png
+  target: dir
+  category: Development
+
+dmg:
+  artifactName: ${productName}-${version}-${arch}.dmg

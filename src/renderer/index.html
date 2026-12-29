@@ -1,0 +1,37 @@
+<!doctype html>
+<!--
+  ⚠️ `data-booting`:main.tsx 模块顶层第一件事就把它摘掉。在那之前(样式表已就绪、JS 还没跑)
+  Chromium 可能先画一帧,那时 `<html>` 上还没有皮的属性和行内 --bg,body 会按 Selena 的 --bg 铺底 ——
+  存档是深色插件皮的人就看到一闪浅色。styles.css 里 `:root[data-booting] body` 让 body 不铺底,
+  露出来的是主进程按 bootBg 设好的窗口底色。不能用内联 <script> 提前盖属性:生产 CSP 不放行
+  (shared/skin-boot.ts 头注)。e2e/skin-plugin-probe.mjs 的 SK3 逐帧钉着。
+-->
+<!--
+  ⚠️ `data-tabstyle` 在这里预置成默认档,和 shared/store.ts 的 DEFAULT_TAB_STYLE 是同一个值。
+  App() 里那个 useEffect 是在**首帧画完之后**才盖属性的 —— 不预置的话,启动时标签条会先按
+  未选中任何档的基线样式闪一下再跳到 safari。用户自己选过别的档,读回存档后由那个 effect 覆盖。
+-->
+<html lang="zh-CN" data-tabstyle="safari" data-booting>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--
+      Content-Security-Policy — 这份是 **dev 版**:放宽到能跑 Vite dev server(inline Fast
+      Refresh preamble + HMR websocket),但仍限制在本地源。
+      生产不用这份(M1/A3 已完成):`electron.vite.config.ts` 的 `prodCsp()` 插件在 build 时把
+      这里的 content **整段换成**严格策略(script-src 'self'、无 ws:、加 base-uri/form-action),
+      因为打包后经 file:// 加载,响应头 CSP 不一定生效,meta 才是唯一可靠的执行点;
+      `src/main/index.ts` 另外下发同一份策略的响应头作双保险(浏览器取两者交集)。
+      ⚠️ 改这里的 content 时,记得同步 electron.vite.config.ts 里那份。
+    -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: selena-img:; font-src 'self' data:; connect-src 'self' ws: wss: selena-img:; worker-src 'self' blob:; frame-src 'self' selena-preview:; media-src 'self' selena-preview:"
+    />
+    <title>Selena</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -1,0 +1,117 @@
+# dependencies
+node_modules/
+
+# electron-vite build output
+out/
+*.tsbuildinfo
+
+# vitest coverage report
+coverage/
+
+# packaged app output
+dist/
+
+# logs & os cruft
+*.log
+npm-debug.log*
+.DS_Store
+
+# local env / secrets (e.g. ANTHROPIC_API_KEY)
+.env
+.env.local
+.stt-e2e/
+
+# scratch / generated test artifacts
+time-calculator.html
+
+# 本机草稿区与 worktree 挂载点 —— 只有目录本身有意义,内容一律不进仓库
+.scratch/
+.worktrees/
+.wave-probe/
+
+# `e2e/colima/vmcaps-fixture.mjs` 种下的人眼验收靶子(设计文档 §5.1/5.2)。
+# 它本该种进 VM 里那个项目的目录,种进仓库根是手滑。收尾用脚本自己的 `--rm`。
+vmcaps-fixture/
+
+# archify 出的图:P4-6(2026-09-06)之前是"`.html`/`.json` 都是稿子,都要提交"——
+# 但 `.html` 是内联 SVG + 主题切换脚本的自包含产物,单张 700KB+,`.json` 源码才几 KB
+# 到十几 KB,每次改一张图就在 git 历史里永久多留一份 700KB(`.git` 每轮 +~8MB)。
+# 现在的规矩改成:`.json` 源进 git(小、可 diff、archify 的唯一输入),`.html`
+# 不进 git、改用 `npm run archify:build` 从 `.json` 现场重新生成(见
+# architecture/README.md)。`index.html`(手写导航页,不是 archify 产物)不在这条
+# 排除范围内,原样留在 git 里。
+# `*.visual-check.*` 是渲校产物(每尺寸每主题一张 PNG,一轮 7MB),照 e2e/shots/
+# 同样的道理不进仓库。
+architecture/[0-9][0-9]-*.html
+*.visual-check.*.png
+*.visual-check.html
+*.visual-check.json
+
+# e2e 的截图与计算值基线 —— 都是**本机实测**的产物(字号取决于系统字体、窗口尺寸、DPR),
+# 提交上去只会让别人一跑就是一片"变化"。基线的用途是「同一台机器上,改动前后比一次」,
+# 见 e2e/css-tokens-probe.mjs 的 P3。
+e2e/shots/
+e2e/baselines/
+
+# 宿主执行通道的**产出物持久区**。agent 在那台 mac 的验证镜像里跑测试,要留给下一趟去读的
+# 东西写在这儿(工具描述里就是这么告诉她的)。它同时进了 rsync 的排除项 —— 那才是它真正
+# 的用途:排除项里的路径不会被 `--delete` 清掉(见 harness/host-exec.ts 的 RSYNC_OUTPUT_KEEP)。
+# 列在这里是因为镜像和这个仓库是同一份代码,而它在**节点**这一侧不该被提交。
+.selena-out/
+test-results/
+playwright-report/
+
+# throwaway scratch file used while testing
+/a
+
+# 比稿页用的字体:上游 release 的原样产物,随时能重新下载,不进仓库。
+design-mockups/fonts/*.woff2
+design-mockups/fonts/OFL-*.txt
+.fontwork/
+
+# 4K 壁纸:脚本按 CSS 渐变算出来的产物,不进仓库。
+design-mockups/wallpapers/*.png
+
+# 比稿页的参考图只留在本地。
+design-mockups/assets/*.jpg
+design-mockups/assets/*.png
+
+# python 字节码(e2e/tools 里那两个 SVG 生成器一被 import/py_compile 就会留下)
+__pycache__/
+*.pyc
+
+# ── iOS 原生客户端的产物 ─────────────────────────────────────────────────────
+# Xcode 工程由 ios/project.yml 生成(`cd ios && xcodegen generate`),Info.plist 同理。
+# 两份都是产物:进了仓之后 ① 另一个 session 碰一下就是一场解不开的合并冲突,
+# ② 我在 Linux 上没法验证手改的 pbxproj 是不是自洽的,而它坏掉的症状是 Xcode 直接崩。
+ios/Selena.xcodeproj/
+ios/Selena.xcworkspace/
+ios/Selena/Info.plist
+ios/build/
+ios/DerivedData/
+# `xcode-build-server config` 写的工程描述(sourcekit-lsp 靠它拿编译参数,见方案 §5.1)。
+# ⚠️ 必须挡掉,而且理由和上面几条**不同**:它里面是一串**那台机器上的绝对路径**
+#    (Xcode 的路径、DerivedData 的路径、工程文件的路径)。进了仓的话,另一台机器
+#    checkout 下来就拿到一份指着不存在目录的描述 —— 症状是 sourcekit-lsp 照常起来、
+#    照常握手、跳转**静默回空**,比"没有这个文件"难查得多(没有的话我们会说出 `no-compile-db`)。
+ios/buildServer.json
+
+# 版本戳(`scripts/ios-build-stamp.sh` 吐的)。**这一份必须挡掉,理由和上面几条不同:**
+# 它记的是"这一次 build 发生在哪台机器、哪个时刻、源码是哪一份"。进了仓的话,仓里那个值
+# 描述的是**我上次在 Linux 上跑脚本那一刻**,而手机上装的是 Mac 刚编的那个 —— 两者必然对不上。
+# 一个说着假话的版本戳比没有版本戳**更坏**:它恰恰会在你真的装错包的那一次说一切正常。
+# Mac 上不跑 node 也拿得到它:那个脚本是纯 shell(find/sort/shasum),见它的文件头。
+ios/Selena/Resources/BuildStamp.json
+
+# 内容层那张网页的 8MB 产物(`npm run gen:ios` → `scripts/ios-content-if-stale.mjs` 打出来)。
+# 2026-10-10 ~ 2026-10-29 它是**进仓**的,理由是"Mac 那边只有这个仓、不跑 node"。这条前提
+# 后来两头都不成立了:① Mac 上的代码是从节点工作区 **rsync** 过去的(host-exec.ts 的
+# RSYNC_EXCLUDES 不读 .gitignore),挡掉 git 不挡同步;② 「装到真机」在 Mac 上会跑 gen:ios
+# 现打一份。而进仓的代价是实的:没有任何闸保证它跟源码同步(2026-10-22 实测过期过一次),
+# 每次重打都是一坨几十个文件的改名 diff。
+# ⚠️ 挡掉之后工作区里**必须有一份**:新 clone 先跑一次 `npm run gen:ios`。缺了的话 Mac 上
+#    `xcodegen generate` 报 missing source directory,只缺一半的话 project.yml 里那步
+#    「内容层齐不齐」会拦住构建(`scripts/ios-content-check.sh`)—— 不会装出一个白屏的包。
+ios/Selena/Resources/Content/
+插图/
+.selena-trash/

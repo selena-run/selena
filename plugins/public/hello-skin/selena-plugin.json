@@ -1,0 +1,24 @@
+{
+  "id": "hello-skin",
+  "name": "Hello 外观示例",
+  "version": "0.1.1",
+  "description": "写外观插件的起手样例:一套「薄荷」配色。",
+  "category": "sample",
+  "features": [
+    "只改底色、面板、边框、文字、强调色和品牌字标。",
+    "不含代码,整个目录就是插件。"
+  ],
+  "engines": { "selena": "^0.1.1" },
+  "capabilities": ["ui.skin"],
+  "egress": [],
+  "skins": [
+    {
+      "id": "mint",
+      "name": "薄荷",
+      "css": "skins/mint.css",
+      "modes": ["light", "dark"],
+      "bootBg": { "light": "#eef6f2", "dark": "#121b17" },
+      "brand": { "tagline": "一套只换颜色的样例皮" }
+    }
+  ]
+}

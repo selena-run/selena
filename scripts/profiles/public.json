@@ -1,0 +1,6 @@
+{
+  "//": "公共安装包:不自带插件,默认带官网的插件源。scripts/package.sh 默认用这份,npm run dev 也是。",
+  "name": "公共版",
+  "plugins": [],
+  "marketSources": ["https://selena.run/registry/v1/index.json"]
+}

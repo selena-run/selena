@@ -1,0 +1,60 @@
+Selena
+Copyright The Selena Authors
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+This product includes third-party components distributed under their own
+licenses, listed below. Their license texts are kept next to the files in this
+repository, or in the package's own directory under node_modules/ after
+`npm install`.
+
+------------------------------------------------------------------------------
+Components vendored in this repository
+------------------------------------------------------------------------------
+
+Material Icon Theme (file icons)
+  Copyright (c) 2025 Material Extensions
+  https://github.com/material-extensions/vscode-material-icon-theme
+  MIT License
+  src/renderer/src/icons/material/
+  License: src/renderer/src/icons/material/LICENSE
+
+Catppuccin Icons for VSCode (file icons)
+  Copyright (c) 2023 Catppuccin; Copyright (c) 2023 thang-nm
+  https://github.com/catppuccin/vscode-icons
+  MIT License
+  src/renderer/src/icons/catppuccin/
+  License: src/renderer/src/icons/catppuccin/LICENSE
+
+------------------------------------------------------------------------------
+npm dependencies with licenses other than MIT / ISC / BSD / Apache-2.0
+------------------------------------------------------------------------------
+
+elkjs (via @mermaid-js/layout-elk), bundled unmodified into the renderer build
+  https://github.com/kieler/elkjs
+  Eclipse Public License 2.0
+  Source code is available at the URL above.
+
+D2 (@terrastruct/d2), used unmodified by the main process to render d2 diagrams
+  https://github.com/terrastruct/d2
+  Mozilla Public License 2.0
+  Source code is available at the URL above.
+
+DOMPurify
+  https://github.com/cure53/DOMPurify
+  Dual-licensed "MPL-2.0 OR Apache-2.0"; used here under Apache-2.0.
+
+------------------------------------------------------------------------------
+Not open source
+------------------------------------------------------------------------------
+
+@anthropic-ai/claude-agent-sdk (and the Claude Code binary it ships with)
+  is installed from npm and is NOT covered by this project's license. It is
+  subject to Anthropic's terms (see the package's README). Packaged builds of
+  Selena include it; whoever redistributes such a build is responsible for
+  complying with those terms.
+
+The remaining npm dependencies are almost all under MIT, ISC, BSD or
+Apache-2.0; a few (mostly build-time tools) use other permissive licenses such
+as BlueOak-1.0.0, MIT-0, CC0-1.0, Unlicense, WTFPL, and CC-BY-4.0 (the
+caniuse-lite data set). See package-lock.json and each package's license file.

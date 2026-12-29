@@ -1,0 +1,14 @@
+# /mnt/us/dash/config —— 被 sh source，必须 UNIX 换行
+# 通道 B（Wi-Fi 拉图）。PULL_URL 为空 = 不拉，只靠通道 A（ssh 推）
+# 只支持 http；Basic auth 写进 URL：http://user:pass@host:port/path/dash.png
+PULL_URL=""
+# 可选校时地址（同样可带 user:pass@），返回 busybox date 格式 MMDDhhmmYYYY.ss（Kindle 本地时间 GMT+8）
+TIME_URL=""
+# 拉取间隔（分钟）
+INTERVAL_MIN=5
+# 只在这个时段拉，HHMM-HHMM；空 = 全天
+ACTIVE_HOURS="0830-2000"
+# 连续拉取失败多少分钟后在底行打 OFFLINE
+OFFLINE_AFTER_MIN=30
+# 单次下载超时（秒）
+FETCH_TIMEOUT=30

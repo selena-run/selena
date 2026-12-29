@@ -1,0 +1,7 @@
+{
+  "name": "@selena/kindle",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Selena 插件:Kindle 墨水屏看板(要一台越狱过的 Kindle Keyboard,见 README「前提」)。构建:在仓库根目录 node scripts/build-plugins.mjs kindle",
+  "main": "dist/main.cjs"
+}

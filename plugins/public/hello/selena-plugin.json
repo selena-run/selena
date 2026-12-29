@@ -1,0 +1,16 @@
+{
+  "id": "hello",
+  "name": "Hello 示例",
+  "version": "0.1.1",
+  "description": "写插件的起手样例:一个对话工具,加一页设置。",
+  "category": "sample",
+  "features": [
+    "对话里多一个只读工具 greet。",
+    "有一页自己的设置,可以改称呼。",
+    "不用构建,整个目录就是插件。"
+  ],
+  "engines": { "selena": "^0.1.0" },
+  "main": "main.cjs",
+  "capabilities": ["tools", "ui.cards"],
+  "egress": []
+}

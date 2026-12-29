@@ -1,0 +1,9 @@
+# styles.css is one large, append-heavy stylesheet: parallel sessions almost always
+# add NEW rule blocks at different points, and CSS is last-wins, so a union merge that
+# keeps BOTH sides' additions is correct (a duplicated block is a cleanliness issue,
+# not a correctness one — run a periodic duplicate-selector sweep). This auto-resolves
+# the frequent-but-trivial tail-append conflicts that dominate multi-session churn.
+#
+# ⚠️ Do NOT extend merge=union to any .ts/.tsx source: it would keep BOTH sides of a
+# real conflict, producing duplicate const/type declarations that break typecheck/build.
+src/renderer/src/styles.css merge=union

@@ -1,0 +1,3 @@
+shots/
+# labs 里那些一次性实验的中间产物(esbuild 打出来的 mermaid bundle 有 18MB)。
+labs/.tmp/

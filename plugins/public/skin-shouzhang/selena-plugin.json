@@ -1,0 +1,49 @@
+{
+  "id": "skin-shouzhang",
+  "name": "手账外观",
+  "version": "1.0.6",
+  "description": "纸色底、粉彩马克笔、手写题注;深色模式是糖果色。",
+  "category": "skin",
+  "features": [
+    "提供一套「手账」风格,有浅色和深色。"
+  ],
+  "engines": {
+    "selena": "^0.1.4"
+  },
+  "capabilities": [
+    "ui.skin"
+  ],
+  "egress": [],
+  "skins": [
+    {
+      "id": "shouzhang",
+      "css": "dist/shouzhang.css",
+      "name": "手账",
+      "modes": [
+        "light",
+        "dark"
+      ],
+      "bootBg": {
+        "light": "#f7f5ea",
+        "dark": "#1c1a2b"
+      },
+      "butlerShell": "panel",
+      "diagramSketch": true,
+      "defaultDiffTheme": "auto",
+      "defaultIconTheme": "catppuccin",
+      "brand": {
+        "tagline": "{me} 的工作手账",
+        "taglineNoName": "工作手账",
+        "greeting": {
+          "general": "翻开新的一页,今天要处理点什么?",
+          "project": "接着这一页,今天想做点什么?"
+        },
+        "butlerHeader": {
+          "title": "",
+          "sub": "{me} 的工作手账",
+          "subNoName": "工作手账"
+        }
+      }
+    }
+  ]
+}

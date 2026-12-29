@@ -1,0 +1,16 @@
+{
+  "tokenDefs": 440,
+  "uses": 12496,
+  "totals": {
+    "color": 120,
+    "radius": 42,
+    "radiuspct": 41,
+    "shadow": 0,
+    "borderw": 98,
+    "blur": 4,
+    "tracking": 30,
+    "fontsize": 2,
+    "fontfamily": 46,
+    "motion": 71
+  }
+}

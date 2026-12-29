@@ -1,0 +1,665 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>青藤吊挂 · 物理动画预览</title>
+<!-- 藤的 SVG(从 butler-hanger.tsx 抽的)。放这儿而不是 fetch —— 见 boot() 里的说明 -->
+<script src="vine-anim-svg.js"></script>
+<style>
+  :root {
+    --bh-vine: #5f7350; --bh-leaf: #6f8a5c; --bh-leaf-2: #8aa46e; --bh-bloom: #b98fd6;
+    --panel: #f4f1fa; --tb: #ece7f6; --text: #2b2540;
+  }
+  body.dark {
+    --bh-vine: #8fa87c; --bh-leaf: #9cb888; --bh-leaf-2: #b3cc9c; --bh-bloom: #cfa9e6;
+    --panel: #23202e; --tb: #1b1925; --text: #ddd6ee;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 12.5px/1.5 -apple-system, "PingFang SC", sans-serif; }
+  body { background: #6d6486; color: var(--text); display: flex; }
+  body.dark { background: #14121c; }
+
+  /* ── 左侧控制台 ─────────────────────────────────────────── */
+  .ctl {
+    width: 268px; flex: 0 0 268px; height: 100%; overflow: auto;
+    background: rgba(20,17,30,.86); color: #ded7f0; padding: 12px 14px 40px;
+    backdrop-filter: blur(8px); border-right: 1px solid rgba(255,255,255,.08);
+  }
+  .ctl h1 { font-size: 13px; margin: 0 0 2px; letter-spacing: .3px; }
+  .ctl .sub { font-size: 11px; opacity: .55; margin-bottom: 12px; }
+  .grp { margin: 14px 0 0; }
+  .grp > .lab { font-size: 11px; opacity: .6; margin-bottom: 5px; letter-spacing: .5px; }
+  .seg { display: flex; gap: 4px; flex-wrap: wrap; }
+  .seg button {
+    flex: 1 1 auto; padding: 5px 8px; font: inherit; font-size: 11.5px; cursor: pointer;
+    background: rgba(255,255,255,.07); color: #ded7f0; border: 1px solid rgba(255,255,255,.1);
+    border-radius: 6px; white-space: nowrap;
+  }
+  .seg button.on { background: #7d6ad0; border-color: #9a8ae0; color: #fff; }
+  .big { width: 100%; padding: 8px; margin-top: 12px; font-size: 12.5px; border-radius: 7px;
+         background: #7d6ad0; color: #fff; border: 0; cursor: pointer; font-weight: 600; }
+  .sl { margin: 9px 0; }
+  .sl label { display: flex; justify-content: space-between; font-size: 11px; opacity: .8; }
+  .sl label b { font-weight: 500; opacity: .9; font-variant-numeric: tabular-nums; }
+  .sl input { width: 100%; margin: 2px 0 0; accent-color: #9a8ae0; }
+  .note { font-size: 10.5px; line-height: 1.65; opacity: .5; margin-top: 14px;
+          border-top: 1px solid rgba(255,255,255,.1); padding-top: 10px; white-space: pre-wrap; }
+  /* 出错要显眼 —— 上一版把它塞进 #vines 里,正好被面板压住,看着就是「一片空白」 */
+  .err { position: absolute; left: 20px; top: 60px; right: 470px; z-index: 999;
+         color: #ffb4a8; background: rgba(60,10,20,.92); font-size: 12.5px; line-height: 1.7;
+         padding: 12px 14px; border-radius: 8px; border: 1px solid rgba(255,180,168,.35); }
+  #dump { width: 100%; height: 92px; margin-top: 8px; font: 10px/1.4 ui-monospace, monospace;
+          background: rgba(0,0,0,.35); color: #b9f; border: 1px solid rgba(255,255,255,.12);
+          border-radius: 6px; padding: 6px; resize: vertical; display: none; }
+
+  /* ── 右侧舞台:1:1 复刻真实几何 ──────────────────────────── */
+  .stage { position: relative; flex: 1 1 auto; height: 100%; overflow: hidden; }
+  .tbar { position: absolute; inset: 0 0 auto 0; height: 41.5px; background: var(--tb);
+          border-bottom: 1px solid rgba(0,0,0,.08); display: flex; align-items: center;
+          padding: 0 14px; gap: 10px; z-index: 100; }
+  .tbar .brand { font-size: 12px; font-weight: 600; opacity: .8; }
+  .btn-butler { position: absolute; top: 7.75px; width: 30px; height: 26px;
+                display: flex; align-items: center; justify-content: center; }
+  .btn-butler .face { width: 18px; height: 18px; border-radius: 50%;
+                      background: linear-gradient(160deg, #cbb6f0, #7d6ad0); }
+  .panel { position: absolute; top: 58px; right: 14px; width: 420px; height: 480px;
+           background: var(--panel); border-radius: 12px; overflow: hidden; z-index: 150;
+           box-shadow: 0 12px 40px rgba(0,0,0,.32); padding: 28px 16px 16px; }
+  .panel h2 { font-size: 15px; margin: 4px 0 2px; }
+  .panel p  { font-size: 11.5px; opacity: .6; margin: 0 0 14px; }
+  .tile { height: 54px; border-radius: 8px; background: rgba(125,106,208,.12); margin-bottom: 8px; }
+
+  .bhang__crown  { position: absolute; width: 56px; height: 54px; z-index: 151;
+                   transform: translateX(-50%); overflow: visible; pointer-events: none; }
+  .bhang__link   { position: absolute; width: 44px; height: 11.5px; z-index: 151;
+                   transform: translateX(-50%); transform-origin: top center;
+                   overflow: visible; pointer-events: none; }
+  .bhang__canopy { position: absolute; right: 14px; width: 420px; height: 230px; z-index: 152;
+                   overflow: visible; pointer-events: none; }
+  .bh-stem { fill: var(--bh-vine); }
+  .bh-leaf { fill: var(--bh-leaf); }
+  .bh-leaf--alt { fill: var(--bh-leaf-2); }
+  .bh-bloom > circle { fill: var(--bh-bloom); }
+  /* 物理调试:把弦的位移画出来 */
+  #dbg { position: absolute; right: 14px; width: 420px; height: 230px; z-index: 200;
+         overflow: visible; pointer-events: none; display: none; }
+  #dbg path { fill: none; stroke: #ff5ea8; stroke-width: .7; }
+  #dbg .anch { stroke: #5ecbff; }
+</style>
+</head>
+<body>
+
+<div class="ctl">
+  <h1>青藤吊挂 · 物理动画预览</h1>
+  <div class="sub">形变发生在路径层 · 中心线由 taper() 反解</div>
+
+  <div class="grp"><div class="lab">落法</div>
+    <div class="seg" id="seg-anim">
+      <button data-v="bounce" class="on">弹落 bounce</button>
+      <button data-v="sway">摆落 sway</button>
+    </div>
+  </div>
+
+  <div class="grp"><div class="lab">藤蔓方案</div>
+    <div class="seg" id="seg-mode">
+      <button data-v="now">A 现状(整幅平移)</button>
+      <button data-v="phys" class="on">B 物理</button>
+    </div>
+  </div>
+
+  <div class="grp"><div class="lab">播放速度</div>
+    <div class="seg" id="seg-rate">
+      <button data-v="1" class="on">1×</button>
+      <button data-v="0.5">0.5×</button>
+      <button data-v="0.25">0.25×</button>
+      <button data-v="0.1">0.1×</button>
+    </div>
+  </div>
+
+  <div class="grp"><div class="lab">杂项</div>
+    <div class="seg" id="seg-misc">
+      <button data-v="dark">暗色</button>
+      <button data-v="loop">循环</button>
+      <button data-v="dbg">看波形</button>
+      <button data-v="dump">导出参数</button>
+    </div>
+  </div>
+
+  <button class="big" id="play">▶ 重播 (空格)</button>
+
+  <div class="grp"><div class="lab">横向主藤 · 拱起(惯性驱动的弦)</div>
+    <div class="sl"><label>藤的硬度 c <b id="v-c"></b></label><input type=range id="p-c" min="300" max="4000" step="25"></div>
+    <div class="sl"><label>阻尼 γ <b id="v-g"></b></label><input type=range id="p-g" min="0.5" max="14" step="0.1"></div>
+    <div class="sl"><label>惯性响应 K <b id="v-k"></b></label><input type=range id="p-k" min="0" max="4" step="0.05"></div>
+    <div class="sl"><label>下层次藤跟随 <b id="v-lay"></b></label><input type=range id="p-lay" min="0" max="1" step="0.02"></div>
+  </div>
+
+  <div class="grp"><div class="lab">两侧垂藤 · 舞动(柔链)</div>
+    <div class="sl"><label>波速 cv <b id="v-cv"></b></label><input type=range id="p-cv" min="120" max="2000" step="10"></div>
+    <div class="sl"><label>阻尼 γv <b id="v-gv"></b></label><input type=range id="p-gv" min="0.4" max="8" step="0.1"></div>
+    <div class="sl"><label>甩动强度 <b id="v-whip"></b></label><input type=range id="p-whip" min="0" max="6" step="0.05"></div>
+    <div class="sl"><label>鞭梢(末端放大) <b id="v-tip"></b></label><input type=range id="p-tip" min="0.8" max="2.6" step="0.05"></div>
+    <div class="sl"><label>纵向抻长 <b id="v-kv"></b></label><input type=range id="p-kv" min="0" max="3" step="0.05"></div>
+  </div>
+
+  <div class="grp"><div class="lab">叶片 · 颤动</div>
+    <div class="sl"><label>幅度 <b id="v-lf"></b></label><input type=range id="p-lf" min="0" max="3" step="0.05"></div>
+    <div class="sl"><label>频率 Hz <b id="v-lfz"></b></label><input type=range id="p-lfz" min="3" max="20" step="0.5"></div>
+  </div>
+
+  <textarea id="dump" readonly></textarea>
+  <div class="note" id="note"></div>
+</div>
+
+<div class="stage" id="stage">
+  <div class="tbar"><span class="brand">Selena</span></div>
+  <div class="btn-butler" id="btn"><span class="face"></span></div>
+  <div class="panel" id="panel">
+    <h2>秘书</h2><p>Your Chatelaine</p>
+    <div class="tile"></div><div class="tile"></div><div class="tile"></div>
+  </div>
+  <svg id="defs" width="0" height="0" style="position:absolute"><defs>
+    <path id="bh-lf1" d="M0 0 C2.6 -1.7 6.2 -1.5 7.6 0 C6.2 1.6 2.6 1.8 0 0 Z"/>
+    <path id="bh-lf2" d="M0 0 C2.2 -3 5.4 -2.6 6.4 0 C5.4 2.7 2.2 3 0 0 Z"/>
+    <path id="bh-lf3" d="M0 0 C3 -2.2 6.6 -2.4 7.9 -0.4 C6.4 2.1 2.6 2.4 0 0 Z"/>
+  </defs></svg>
+  <div id="vines"></div>
+  <svg id="dbg" viewBox="0 0 420 230"><path id="dbg-chord"/></svg>
+</div>
+
+<script>
+'use strict'
+// ══════════════════════════════════════════════════════════════════════════
+// 几何常量 —— 全部照 styles.css 里那套实测值(1280×800 窗口)
+// ══════════════════════════════════════════════════════════════════════════
+const BTN_BOTTOM = 41.5      // 秘书按钮底边 y
+const PANEL_TOP  = 58        // 面板顶边 y
+const GAP        = PANEL_TOP - BTN_BOTTOM   // 16.5,那道缝
+const PANEL_W    = 420, PANEL_RIGHT = 14
+const BTN_DX     = 133       // 按钮中心距窗口右缘(1280 窗口下 --bh-x=1147)
+// canopy 自己的坐标系:1 用户单位 = 1px,y=16.5 是面板顶边
+const SPLIT      = 42        // y 大于它算「垂下来的藤」,小于算「横铺的藤」
+
+const $ = s => document.querySelector(s)
+const stage = $('#stage')
+
+// ══════════════════════════════════════════════════════════════════════════
+// 面板落法 —— 把 styles.css 的 @keyframes 在 JS 里原样复刻
+// (预览要慢放/单步,不能交给 CSS 自己跑;而且物理必须和面板同一个时钟)
+// ══════════════════════════════════════════════════════════════════════════
+function bezierEasing(x1, y1, x2, y2) {
+  const cx = 3*x1, bx = 3*(x2-x1)-cx, ax = 1-cx-bx
+  const cy = 3*y1, by = 3*(y2-y1)-cy, ay = 1-cy-by
+  const fx = t => ((ax*t+bx)*t+cx)*t
+  const dfx = t => (3*ax*t+2*bx)*t+cx
+  return x => {
+    let t = x
+    for (let i=0;i<8;i++){ const e=fx(t)-x; if(Math.abs(e)<1e-6) break; const d=dfx(t); if(Math.abs(d)<1e-6) break; t-=e/d }
+    return ((ay*t+by)*t+cy)*t
+  }
+}
+function track(keys, ease) {           // keys: [[进度, 值], ...],段间用同一条缓动(CSS 的语义)
+  return p => {
+    if (p <= keys[0][0]) return keys[0][1]
+    for (let i=1;i<keys.length;i++){
+      if (p <= keys[i][0]) {
+        const [p0,v0] = keys[i-1], [p1,v1] = keys[i]
+        return v0 + (v1-v0) * ease((p-p0)/(p1-p0))
+      }
+    }
+    return keys[keys.length-1][1]
+  }
+}
+const EB = bezierEasing(0.3,0.8,0.35,1), ES = bezierEasing(0.33,0.72,0.3,1)
+const ANIM = {
+  bounce: {
+    dur: 0.62,
+    ty:  track([[0,-GAP],[0.55,4],[0.78,-1.5],[1,0]], EB),
+    rot: () => 0,
+    sy:  track([[0,0.9],[0.55,1.014],[0.78,0.997],[1,1]], EB),
+  },
+  sway: {
+    dur: 0.86,
+    ty:  track([[0,-GAP],[0.32,0],[1,0]], ES),
+    rot: track([[0,-1.5],[0.32,1],[0.54,-0.52],[0.74,0.26],[0.89,-0.11],[1,0]], ES),
+    sy:  track([[0,0.92],[0.32,1],[1,1]], ES),
+  },
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 可调参数
+// ══════════════════════════════════════════════════════════════════════════
+const P = {
+  // 默认值是量出来的,不是估的(见 e2e/_vine-preview-probe.mjs 的参数扫描):
+  //   横藤拱起峰值 ≈ 4.4px / 垂藤末端横摆 ≈ 6px / 纵向抻长 ≈ 4.6px
+  //   —— 这一档是「看得见但不抢戏」;K 拉到 2.5 就变成 30px,像被人扯了一把。
+  c: 2200,      // 横藤硬度(波速 px/s)—— 定拱起的频率:基频 ≈ c/(4L)
+  g: 4.0,       // 横藤阻尼 1/s
+  k: 0.55,      // 惯性响应:体力 −K·a 的系数(藤有多"沉")
+  lay: 0.62,    // 下层次藤跟随主藤的比例(越下层受力越小)
+  cv: 600,      // 垂藤波速 —— 定鞭梢滞后:末端滞后 ≈ L/cv
+  gv: 2.4,      // 垂藤阻尼
+  whip: 1.6,    // 甩动强度(纵向加速度 × 藤自身偏角 的耦合系数)
+  tip: 1.55,    // 末端放大指数
+  kv: 0.45,     // 垂藤纵向抻长(末端跟不上根部)
+  lf: 1.0,      // 叶片颤动幅度
+  lfz: 9.5,     // 叶片颤动频率
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 横向主藤的「拱起再恢复」—— 惯性驱动的弦
+//
+// ⚠️ 关键在参考系:整幅顶篷跟着面板一起入场(刚体平移,还是原来那套 translateY),
+//    路径层只画**相对形变**。在这个随面板运动的非惯性系里,柔性的藤受到假想体力
+//    −a(t),于是:
+//      ∂²r/∂t² = c²·∂²r/∂x² − 2γ·∂r/∂t − K·a(t)
+//      悬挂点 r=0(面板真的钉在藤上,这一点不能动,否则藤和面板会当场脱开)
+//      两端自由(∂r/∂x=0)—— 藤梢是甩出去的,不是钉住的
+//    面板向下加速 ⇒ 惯性力向上 ⇒ 两端相对上翘、悬挂点两侧鼓出拱;面板减速时反向。
+//    左段 301px / 右段 133px,基频 c/(4L) 差 2.3 倍 ⇒ 右边抖得快、左边晃得慢,
+//    这份不对称是几何白送的,不用手写相位差。
+//
+//    早先写成「悬挂点按面板位移强制拽下 + 两端钉死」是错的:那等于把入场平移
+//    重复算了一遍,拱起能到 9px,读起来像被人扯了一把。
+// ══════════════════════════════════════════════════════════════════════════
+const X0 = -14, X1 = 436, NX = 96, HX = (X1-X0)/NX
+const chord = { y: new Float64Array(NX+1), v: new Float64Array(NX+1) }
+let hangIdx = 0
+const HIST_N = 96                      // 位移历史(给下层次藤和垂藤做滞后)
+const hist = [], histT = new Float64Array(HIST_N)
+for (let i=0;i<HIST_N;i++) hist.push(new Float64Array(NX+1))
+let histHead = 0
+
+function chordReset() { chord.y.fill(0); chord.v.fill(0); for (const h of hist) h.fill(0); histT.fill(-99) }
+function chordStep(dt, accY, angAcc) {
+  const k = P.c*P.c/(HX*HX)
+  const y = chord.y, v = chord.v, hx = hangX()
+  for (let i=0;i<=NX;i++) {
+    if (i === hangIdx) continue
+    const ym = (i===0)  ? y[1]    : y[i-1]     // 两端自由:ghost 点镜像 ⇒ ∂r/∂x = 0
+    const yp = (i===NX) ? y[NX-1] : y[i+1]
+    // 摆落时面板还在转,角加速度在离支点 (x−hang) 处折成一份竖直加速度
+    const acc = accY + angAcc*(X0 + i*HX - hx)
+    v[i] += (k*(yp-2*y[i]+ym) - 2*P.g*v[i] - P.k*acc)*dt
+  }
+  for (let i=0;i<=NX;i++) if (i !== hangIdx) y[i] += v[i]*dt
+  y[hangIdx] = 0; v[hangIdx] = 0   // 面板钉住的那一点,相对位移恒为 0
+}
+function chordPush(t) {
+  histHead = (histHead+1) % HIST_N
+  hist[histHead].set(chord.y); histT[histHead] = t
+}
+function chordAt(x, tBack) {           // 取 tBack 时刻、位置 x 的横藤位移(线性插值 + 时间回溯)
+  let buf = chord.y
+  if (tBack !== undefined) {
+    for (let n=0;n<HIST_N;n++) {
+      const i = (histHead-n+HIST_N*2) % HIST_N
+      if (histT[i] <= tBack) { buf = hist[i]; break }
+    }
+  }
+  const fx = (x-X0)/HX
+  const i = Math.max(0, Math.min(NX-1, Math.floor(fx)))
+  const f = Math.max(0, Math.min(1, fx-i))
+  return buf[i]*(1-f) + buf[i+1]*f
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 垂藤:柔链。沿深度 d 的横向位移 u(d,t)
+//   u'' = cv²·∂²u/∂d² − 2γv·u' + f ,根部跟着横藤走、末端自由(∂u/∂d=0)
+//   驱动 f = −a_y(t)·tilt(d) :纵向被上下甩时,藤自身已有的偏角会被放大
+//   —— 这就是为什么 bounce(只上下动)也能把垂藤甩起来,而不用凭空加个「风」。
+//   tilt 从藤自己的形状量出来,所以右边那条本来往右弯的就往右甩。
+// ══════════════════════════════════════════════════════════════════════════
+// ⚠️ 段数按藤长自适应,不能一律 28:中段那两条须只有 20~25 长,固定 28 段 ⇒ h≈0.8,
+//    纵向波速 cv×2.2 一步就破 CFL(c·dt ≤ h)当场发散。h 保底 6。
+const LIMB_H_MIN = 6
+class Limb {
+  constructor(x, dmax, tilt) {
+    this.x = x; this.dmax = Math.max(dmax, 8)
+    this.n = Math.max(5, Math.min(32, Math.round(this.dmax/LIMB_H_MIN)))
+    this.h = this.dmax/this.n
+    this.tilt = tilt                       // [-1,1] 固有偏角(从藤自己的形状量出来)
+    this.u = new Float64Array(this.n+1); this.v = new Float64Array(this.n+1)   // 横摆
+    this.w = new Float64Array(this.n+1); this.q = new Float64Array(this.n+1)   // 纵向抻长
+  }
+  reset() { this.u.fill(0); this.v.fill(0); this.w.fill(0); this.q.fill(0) }
+  step(dt, rootU, accY) {
+    const n = this.n, u = this.u, v = this.v, w = this.w, q = this.q
+    const k = P.cv*P.cv/(this.h*this.h)
+    const kl = (P.cv*2.2)*(P.cv*2.2)/(this.h*this.h)
+    for (let i=1;i<=n;i++) {
+      const up = (i===n) ? u[n-1] : u[i+1]            // 自由端:ghost 点镜像
+      // 参数激励:竖直方向被甩,藤自身已有的偏角把它折成横向力 —— 所以「弹落」
+      // 明明只上下动,垂藤也会甩起来,不用凭空加一阵风。力臂随深度线性增长。
+      const f  = -accY * this.tilt * P.whip * (i/n)
+      v[i] += (k*(up-2*u[i]+u[i-1]) - 2*P.gv*v[i] + f)*dt
+      const wp = (i===n) ? w[n-1] : w[i+1]
+      q[i] += (kl*(wp-2*w[i]+w[i-1]) - 2*P.gv*q[i] - P.kv*accY)*dt
+    }
+    for (let i=1;i<=n;i++) { u[i] += v[i]*dt; w[i] += q[i]*dt }
+    v[0] = (rootU-u[0])/dt; u[0] = rootU     // 根部跟着横藤走
+    w[0] = 0; q[0] = 0
+  }
+  sample(arr, d) {
+    const fd = Math.max(0, Math.min(this.n-1e-6, d/this.h))
+    const i = Math.floor(fd), f = fd-i
+    return arr[i]*(1-f) + arr[i+1]*f
+  }
+  // 鞭梢只放大「相对根部的那一份」—— 直接乘全量会把根部也缩掉,藤就和横藤脱开了
+  at(d) {
+    const s = this.sample(this.u, d)
+    return this.u[0] + (s - this.u[0]) * Math.pow(Math.max(d,0)/this.dmax, P.tip-1)
+  }
+  atV(d) { return this.sample(this.w, d) }
+}
+let limbs = [], limbHMin = LIMB_H_MIN, accSm = 0, angSm = 0
+function limbFor(x) {
+  let best = limbs[0], bd = 1e9
+  for (const l of limbs) { const d = Math.abs(l.x-x); if (d<bd){bd=d;best=l} }
+  return best
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 位移场:所有藤/叶/花都只问它一件事 —— 「我这个点该挪到哪」
+// 上下两段在 y=SPLIT 处天然连续(垂藤 d=0 的位移就是横藤在其根部的位移)
+// ══════════════════════════════════════════════════════════════════════════
+let now = 0
+function field(x, y) {
+  if (y <= SPLIT) {
+    // 下层次藤受力小、还慢半拍:y 越大 → 幅度越低、回溯越久
+    const depth = Math.max(0, y-13)
+    const amp = 1 - (1-P.lay) * Math.min(1, depth/26)
+    const lag = depth * 0.0016
+    return [0, chordAt(x, now-lag) * amp]
+  }
+  const d = y - SPLIT
+  const l = limbFor(x)
+  // 根部接上横藤在该 x 的相对位移,再叠自己的纵向滞后(末端跟不上根部 ⇒ 藤被抻长)
+  return [l.at(d), chordAt(l.x) * P.lay + l.atV(d)]
+}
+function fieldGrad(x, y) {              // 局部转角(rad):藤弯了,长在上面的叶子要跟着转
+  const e = 2.4
+  if (y <= SPLIT) {
+    const a = field(x-e, y)[1], b = field(x+e, y)[1]
+    return Math.atan2(b-a, 2*e)
+  }
+  const a = field(x, y-e)[0], b = field(x, y+e)[0]
+  return -Math.atan2(b-a, 2*e)
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 反解中心线 —— taper() 是 L 正序 + R 逆序 + Z,所以 i 与 2N−1−i 是一对
+// ══════════════════════════════════════════════════════════════════════════
+const NUM = /-?\d+(?:\.\d+)?/g
+function parseStem(el) {
+  const nums = (el.getAttribute('d')||'').match(NUM)
+  if (!nums || nums.length < 8 || nums.length % 4 !== 0) return null
+  const n = nums.length/2, N = n/2
+  const C = new Float64Array(N*2), W = new Float64Array(N)
+  for (let i=0;i<N;i++) {
+    const ax = +nums[2*i],     ay = +nums[2*i+1]
+    const bx = +nums[2*(n-1-i)], by = +nums[2*(n-1-i)+1]
+    C[2*i] = (ax+bx)/2; C[2*i+1] = (ay+by)/2
+    W[i] = Math.hypot(ax-bx, ay-by)/2
+  }
+  return { el, C, W, N }
+}
+function rebuild(s) {
+  const { C, W, N } = s
+  const px = new Float64Array(N), py = new Float64Array(N)
+  for (let i=0;i<N;i++) {
+    const x = C[2*i], y = C[2*i+1]
+    const [dx,dy] = field(x,y)
+    px[i] = x+dx; py[i] = y+dy
+  }
+  let L = 'M', R = ''
+  for (let i=0;i<N;i++) {
+    const i0 = Math.max(0,i-1), i1 = Math.min(N-1,i+1)
+    let tx = px[i1]-px[i0], ty = py[i1]-py[i0]
+    const len = Math.hypot(tx,ty) || 1
+    const nx = -ty/len, ny = tx/len, w = W[i]
+    L += (i?' ':'') + (px[i]+nx*w).toFixed(1) + ',' + (py[i]+ny*w).toFixed(1)
+    R = ' ' + (px[i]-nx*w).toFixed(1) + ',' + (py[i]-ny*w).toFixed(1) + R
+  }
+  s.el.setAttribute('d', L + R + 'Z')
+}
+
+// 叶 / 花:transform="translate(x y) rotate(a) scale(s)"
+const TF = /translate\(([-\d.]+)[ ,]([-\d.]+)\)(?:\s*rotate\(([-\d.]+)\))?(?:\s*scale\(([-\d.]+)\))?/
+function parseOrn(el) {
+  const m = TF.exec(el.getAttribute('transform')||'')
+  if (!m) return null
+  return { el, x:+m[1], y:+m[2], a:m[3]?+m[3]:0, s:m[4]?+m[4]:1,
+           ph: Math.random()*Math.PI*2, fz: 0.7+Math.random()*0.6, e: 0, prev: 0 }
+}
+function stepOrn(o, dt) {               // 叶柄:受迫—自由衰减振子,激励取所在处位移的加速度
+  const cur = field(o.x, o.y)
+  const mag = Math.hypot(cur[0]-o.prev0||0, cur[1]-o.prev1||0)
+  o.prev0 = cur[0]; o.prev1 = cur[1]
+  o.e = o.e*Math.exp(-dt/0.26) + mag*40*dt/Math.max(dt,1e-4)*dt
+  const da = fieldGrad(o.x,o.y)*57.3 + o.e*P.lf*Math.sin(2*Math.PI*P.lfz*o.fz*now + o.ph)*3.2
+  o.el.setAttribute('transform',
+    `translate(${(o.x+cur[0]).toFixed(2)} ${(o.y+cur[1]).toFixed(2)}) rotate(${(o.a+da).toFixed(2)}) scale(${o.s})`)
+}
+
+// ══════════════════════════════════════════════════════════════════════════
+// 装配
+// ══════════════════════════════════════════════════════════════════════════
+let stems = [], orns = [], canopy = null, crown = null, link = null, panel = $('#panel')
+let mode = 'phys', animName = 'bounce', rate = 1, loop = false, t = 0, running = true
+
+async function boot() {
+  // 藤的 SVG 由 e2e/vine-anim-svg.js 带进来(它是 _vine-extract-svg.mjs 从 butler-hanger.tsx
+  // 抽的,所以形状和线上是同一份)。**不要改回 fetch**:file:// 下 fetch 相对路径被 CORS 拦死,
+  // 双击打开或被应用内预览加载时就是一片空白(踩过)。<script src> 不受这条限制。
+  let svg = window.__VINE_SVG
+  if (!svg) {
+    try {                                  // 兜底:万一数据文件没跟着走,http 下还能捞回来
+      const r = await fetch('../src/renderer/src/butler-hanger.tsx')
+      if (!r.ok) throw new Error(r.status)
+      const src = await r.text()
+      svg = ['bhang__crown','bhang__link','bhang__canopy'].map(cls => {
+        const m = new RegExp('<svg className="' + cls + '"[\\s\\S]*?</svg>').exec(src)
+        return m ? m[0].replace(/className=/g, 'class=') : ''
+      }).join('')
+    } catch (e) {
+      stage.insertAdjacentHTML('beforeend', '<div class="err">没读到藤的 SVG。<br>' +
+        '缺 <b>e2e/vine-anim-svg.js</b> —— 跑一次 <code>node e2e/_vine-extract-svg.mjs</code> 重新生成,' +
+        '它要和这个 html 放在同一个目录。</div>')
+      return
+    }
+  }
+  $('#vines').innerHTML = svg
+  canopy = $('.bhang__canopy'); crown = $('.bhang__crown'); link = $('.bhang__link')
+
+  // 只有顶篷参与形变(绕头像那株贴在按钮上不动、连接茎另有一套 scaleY)
+  stems = [...canopy.querySelectorAll('path.bh-stem')].map(parseStem).filter(Boolean)
+  orns  = [...canopy.querySelectorAll('use, g.bh-bloom')].map(parseOrn).filter(Boolean)
+
+  // 自动认出垂藤:中心线上 y>SPLIT 的点按 x 聚类,每簇一条
+  const pts = []
+  for (const s of stems) for (let i=0;i<s.N;i++) if (s.C[2*i+1] > SPLIT) pts.push([s.C[2*i], s.C[2*i+1]])
+  pts.sort((a,b)=>a[0]-b[0])
+  const cl = []
+  for (const p of pts) {
+    const last = cl[cl.length-1]
+    if (last && p[0]-last.xmax < 26) { last.xmax = Math.max(last.xmax,p[0]); last.pts.push(p) }
+    else cl.push({ xmax:p[0], pts:[p] })
+  }
+  limbs = cl.map(c => {
+    const xs = c.pts.map(p=>p[0]), ys = c.pts.map(p=>p[1])
+    const top = Math.min(...ys), bot = Math.max(...ys)
+    // 固有偏角:末端 1/3 段的平均 x 相对根部的偏移 —— 藤本来往哪边弯,就往哪边甩
+    const rootX = c.pts.filter(p=>p[1]<top+12).reduce((a,p)=>a+p[0],0) / Math.max(1,c.pts.filter(p=>p[1]<top+12).length)
+    const tipPts = c.pts.filter(p=>p[1]>bot-(bot-top)/3)
+    const tipX = tipPts.reduce((a,p)=>a+p[0],0)/Math.max(1,tipPts.length)
+    let tilt = (tipX-rootX)/Math.max(12,(bot-top)*0.35)
+    if (Math.abs(tilt) < 0.28) tilt = (rootX > 210 ? 1 : -1) * 0.35   // 太直的给个朝外的初偏
+    return new Limb(rootX, bot-SPLIT, Math.max(-1.4, Math.min(1.4, tilt)))
+  })
+  limbHMin = Math.min(...limbs.map(l => l.h))
+  hangIdx = Math.round((hangX() - X0)/HX)
+
+  $('#note').textContent =
+    `顶篷茎 ${stems.length} 条 / 叶花 ${orns.length} 枚\n` +
+    `识别到垂藤 ${limbs.length} 条:\n` +
+    limbs.map(l=>`  x=${l.x.toFixed(0)} 长${l.dmax.toFixed(0)} 偏角${l.tilt.toFixed(2)}`).join('\n') +
+    `\n\n悬挂点在 x=${hangX().toFixed(0)}(左段 ${(hangX()-X0).toFixed(0)}px / 右段 ${(X1-hangX()).toFixed(0)}px)` +
+    `\n基频 ≈ 左 ${(P.c/4/(hangX()-X0)).toFixed(1)}Hz / 右 ${(P.c/4/(X1-hangX())).toFixed(1)}Hz`
+  // 给探针/控制台留个后门:能直接读到各场的峰值,调参不靠肉眼估
+  window.__vine = { P, chord, limbs, peak: { chord: 0, limbU: 0, limbW: 0 }, replay, hangX }
+  layout(); replay(); requestAnimationFrame(frame)
+}
+
+// 悬挂点在 canopy 自己的坐标系里的 x:
+//   面板左缘 = 视口宽 − PANEL_RIGHT − PANEL_W,按钮中心 = 视口宽 − BTN_DX
+//   ⇒ hang = 按钮中心 − 面板左缘 = PANEL_W + PANEL_RIGHT − BTN_DX = 301(和 --bh-hang 对上)
+function hangX() { return PANEL_W + PANEL_RIGHT - BTN_DX }
+function layout() {
+  const bx = stage.clientWidth - BTN_DX
+  $('#btn').style.left = (bx-15)+'px'
+  if (crown) { crown.style.left = bx+'px'; crown.style.top = (BTN_BOTTOM-35)+'px' }
+  if (link)  { link.style.left  = bx+'px'; link.style.top  = (BTN_BOTTOM+5)+'px' }
+  if (canopy) canopy.style.top = BTN_BOTTOM+'px'
+  $('#dbg').style.top = BTN_BOTTOM+'px'
+}
+addEventListener('resize', layout)
+
+function replay() {
+  t = 0; running = true; accSm = 0; angSm = 0; chordReset(); for (const l of limbs) l.reset()
+  if (window.__vine) window.__vine.peak = { chord: 0, limbU: 0, limbW: 0 }
+  for (const o of orns) { o.e = 0; o.prev0 = 0; o.prev1 = 0 }
+}
+
+let last = 0, prevTy = 0, prevVy = 0
+function frame(ms) {
+  requestAnimationFrame(frame)
+  const nowS = ms/1000
+  let dt = last ? Math.min(0.05, nowS-last) : 0.016
+  last = nowS
+  if (!running) { if (loop && t > 2.2) replay(); return }
+  dt *= rate
+
+  const A = ANIM[animName]
+  const pRaw = t / A.dur
+  const p = Math.min(1, pRaw)
+  const ty = A.ty(p), rot = A.rot(p), sy = A.sy(p)
+
+  // 面板本体(和 CSS 那两套 keyframes 等价)
+  const originX = hangX()
+  if (animName === 'bounce') {
+    panel.style.transformOrigin = `${originX}px 0`
+    panel.style.transform = `translateY(${ty}px) scaleY(${sy})`
+  } else {
+    panel.style.transformOrigin = `${originX}px ${-GAP}px`
+    panel.style.transform = `translateY(${ty}px) rotate(${rot}deg)`
+  }
+  panel.style.opacity = Math.min(1, pRaw*3.2)
+
+  // 连接茎:照 CSS 那样跟着缝隙拉伸
+  const gapNow = GAP + ty
+  if (link) link.style.transform = `translateX(-50%) scaleY(${Math.max(0,(11.46+ty)/11.46).toFixed(3)}) rotate(${rot}deg)`
+  if (crown) crown.style.opacity = Math.min(1, pRaw*3)
+
+  if (mode === 'now') {
+    // A 现状:整幅贴纸,只平移(+摆落时整幅旋转)
+    canopy.style.transformOrigin = `${originX}px ${animName==='sway' ? -GAP : 0}px`
+    canopy.style.transform = `translateY(${ty}px)` + (animName==='sway' ? ` rotate(${rot}deg)` : '')
+    canopy.style.opacity = Math.min(1, pRaw*3.2)
+  } else {
+    // B 物理:刚体那份照旧交给整幅 transform(不然藤会和面板脱开),
+    //         路径层只叠加相对形变 —— 两者相加才是最终形状。
+    canopy.style.transformOrigin = `${originX}px ${animName==='sway' ? -GAP : 0}px`
+    canopy.style.transform = `translateY(${ty}px)` + (animName==='sway' ? ` rotate(${rot}deg)` : '')
+    canopy.style.opacity = Math.min(1, pRaw*3.2)
+
+    // 惯性 = 刚体运动的二阶导。竖直用 ty''、摆落再加一份角加速度 rot''。
+    // ⚠️ 子步必须自适应:CFL 要求 c·h ≤ Δx,而横藤的 Δx 和最短那条垂藤的 Δd 差着好几倍,
+    //    按最紧的那个取。写死 0.0008 时中段的短须当场发散(踩过)。
+    const minH = Math.min(HX/Math.max(P.c,1), limbHMin/Math.max(P.cv*2.2,1)) * 0.8
+    const sub = Math.max(1, Math.ceil(dt/Math.min(0.0012, minH)))
+    const h = dt/sub
+    // ⚠️ 中心差分步长取 20ms(≈一帧),不是 4ms:CSS 关键帧在折点(55%/78%)上速度是**折的**,
+    //    二阶导是个 δ 脉冲,步长越小量到的加速度越大(实测冲到 2.5e4,藤直接被拍飞)。
+    //    真实的藤有质量、有有限波速,响应不了无穷加速度 —— 大步长 + 下面那道低通就是它的低通特性。
+    const D2 = (f, tk) => {
+      const s = 0.02
+      const g = (x) => f(Math.max(0, Math.min(1, x/A.dur)))
+      return (g(tk+s) - 2*g(tk) + g(tk-s)) / (s*s)
+    }
+    for (let k=0;k<sub;k++) {
+      const tk = t + h*k
+      const a = 1 - Math.exp(-h/0.025)                  // 25ms 一阶低通:把折点的冲击抹成有限
+      accSm += (D2(A.ty, tk) - accSm) * a
+      angSm += (((animName==='sway') ? D2(A.rot, tk)*Math.PI/180 : 0) - angSm) * a
+      const accY = accSm, angAcc = angSm
+      now = tk
+      chordStep(h, accY, angAcc)
+      for (const l of limbs) {
+        // 根部横向:摆落时面板在转,藤根被带着横移;弹落时根部不横移(全靠参数激励)
+        const rootU = (animName==='sway') ? Math.sin(A.rot(Math.min(1,tk/A.dur))*Math.PI/180) * (SPLIT+GAP) * 0.6 : 0
+        l.step(h, rootU, accY)
+      }
+    }
+    now = t
+    chordPush(t)
+    if (window.__vine) {
+      const pk = window.__vine.peak
+      for (let i=0;i<=NX;i++) pk.chord = Math.max(pk.chord, Math.abs(chord.y[i]))
+      for (const l of limbs) for (let i=0;i<=l.n;i++) {
+        pk.limbU = Math.max(pk.limbU, Math.abs(l.at(i*l.h)))
+        pk.limbW = Math.max(pk.limbW, Math.abs(l.w[i]))
+      }
+    }
+    for (const s of stems) rebuild(s)
+    for (const o of orns) stepOrn(o, dt)
+    if (dbgOn) drawDbg()
+  }
+
+  t += dt
+  if (t > A.dur + 2.0) { running = false }
+}
+
+let dbgOn = false
+function drawDbg() {
+  let d = 'M'
+  for (let i=0;i<=NX;i++) d += (i?' L':'') + (X0+i*HX).toFixed(1) + ',' + (16.5 + chord.y[i]*6).toFixed(2)
+  $('#dbg-chord').setAttribute('d', d)
+}
+
+// ── UI ────────────────────────────────────────────────────────────────────
+function seg(id, fn) {
+  $(id).addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return
+    if (id === '#seg-misc') { b.classList.toggle('on'); fn(b.dataset.v, b.classList.contains('on')); return }
+    ;[...e.currentTarget.children].forEach(x => x.classList.toggle('on', x===b))
+    fn(b.dataset.v)
+  })
+}
+seg('#seg-anim', v => { animName = v; replay() })
+seg('#seg-mode', v => { mode = v; canopy.style.transform='none'; replay() })
+seg('#seg-rate', v => { rate = +v })
+seg('#seg-misc', (v,on) => {
+  if (v==='dark') document.body.classList.toggle('dark', on)
+  if (v==='loop') loop = on
+  if (v==='dbg') { dbgOn = on; $('#dbg').style.display = on?'block':'none' }
+  if (v==='dump') { $('#dump').style.display = on?'block':'none'; if(on) $('#dump').value = JSON.stringify(P,null,1) }
+})
+$('#play').addEventListener('click', replay)
+addEventListener('keydown', e => { if (e.code==='Space'){ e.preventDefault(); replay() } })
+
+const SL = [['c','p-c','v-c',0],['g','p-g','v-g',1],['k','p-k','v-k',1],['lay','p-lay','v-lay',2],
+            ['cv','p-cv','v-cv',0],['gv','p-gv','v-gv',1],['whip','p-whip','v-whip',2],['tip','p-tip','v-tip',2],
+            ['kv','p-kv','v-kv',1],['lf','p-lf','v-lf',2],['lfz','p-lfz','v-lfz',1]]
+for (const [k,inp,out,dg] of SL) {
+  const el = $('#'+inp)
+  el.value = P[k]; $('#'+out).textContent = P[k].toFixed(dg)
+  el.addEventListener('input', () => {
+    P[k] = +el.value; $('#'+out).textContent = P[k].toFixed(dg)
+    if ($('#dump').style.display==='block') $('#dump').value = JSON.stringify(P,null,1)
+  })
+}
+boot()
+</script>
+</body>
+</html>

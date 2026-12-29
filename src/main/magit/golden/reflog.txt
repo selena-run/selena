@@ -1,0 +1,10 @@
+766f9ad 0  reset            moving to HEAD
+766f9ad 1  commit           Local commit
+650c577 2  merge            topic: Merge made by the 'ort' strategy.
+91c13af 3  checkout         moving from topic to main
+d30b7c5 4  commit           Topic work
+91c13af 5  checkout         moving from main to topic
+91c13af 6  reset            moving to HEAD~1
+1124a0e 7  commit           Upstream only commit
+91c13af 8  commit           Second commit
+d94b33a 9  initial          Initial commit

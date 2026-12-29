@@ -1,0 +1,8 @@
+{
+  "note": "由 node e2e/butler-skin-readiness.mjs --json 生成;判据见该脚本文件头。key = 「胜出选择器::属性」,不是行号 —— 行号会随文件改动漂,选择器文本更稳。同 skin-contrast-baseline.json 的纪律:基线里没有的 key 上榜 = 新欠账(红);基线里有、但已经不上榜 = 基线该收紧了(红,提醒重录)。",
+  "立基线那天": "2026-09-04,秘书抽屉借用的通用组件(composer 芯片/缩略图、settings__btn、reply 草稿卡…)当时一个都没登记进抽屉的 --butler-* token 表,是这份基线记的债 —— 当天 23 处已在同一轮改动里全部登记补齐,详见 styles.css 里对应的 2026-09-04 注释。",
+  "2026-09-04 收基线": "23 处修完 22 处,剩这 1 处 `.tl__node::background` 是**已知假阳性**,不是遗漏——真实层叠里它已经在 `.butler-drawer .tl > .tl__node`(styles.css ~11111 一带)按 currentColor 派生修过了,只是这条探针按设计放弃匹配带 `>` 组合符的选择器(见 butler-skin-readiness.mjs 文件头 ⚠️「已知盲区」),推不出这条覆盖赢了层叠,于是永远把基规则 `.tl__node { background: var(--accent) }` 报成胜出。以后若探针学会了解析组合符选择器,这一条会自己从榜上消失,到时候把它从下面 items 里摘掉、这条说明也一并删掉;在那之前它会一直待在基线里,不代表有人在拖账。",
+  "items": [
+    ".tl__node::background"
+  ]
+}

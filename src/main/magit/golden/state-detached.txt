@@ -1,0 +1,17 @@
+Head:     2a17fdb c1 edit
+Tag:      v1.0 (5)
+
+Untracked files (1)
+z.txt
+
+Stashes (1)
+stash@{0} On main: my stash
+
+Recent commits
+2a17fdb @ c1 edit
+766f9ad main Local commit
+650c577 Merge branch 'topic'
+91c13af fork/main Second commit
+d30b7c5 topic Topic work
+d94b33a v1.0 Initial commit
+

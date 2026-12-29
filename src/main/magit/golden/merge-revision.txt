@@ -1,0 +1,17 @@
+650c577bcf80760ee3a6a96c2d3e4173e54a7aeb
+Author:     Tester <t@example.com>
+AuthorDate: Sun Dec 20 10:00:00 2026 +0800
+Commit:     Tester <t@example.com>
+CommitDate: Sun Dec 20 10:00:00 2026 +0800
+
+Parent:     91c13af Second commit
+Parent:     d30b7c5 Topic work
+Merged:     topic
+Contained:  main
+Follows:    v1.0 (3)
+
+Merge branch 'topic'
+
+1 file changed, 1 insertion(+)
+t.txt | 1 +
+[back]

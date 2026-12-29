@@ -1,0 +1,21 @@
+Head:     c2 c2 more
+Push:     fork/c2 does not exist
+Tag:      v1.0 (6)
+
+Applying patches
+pick aeb859c c1 more
+stop 2a17fdb c1 edit
+onto bbfd738 c2 more
+
+Stashes (1)
+stash@{0} On main: my stash
+
+Recent commits
+bbfd738 c2 c2 more
+85cd454 c2 edit
+766f9ad main Local commit
+650c577 Merge branch 'topic'
+91c13af fork/main Second commit
+d30b7c5 topic Topic work
+d94b33a v1.0 Initial commit
+

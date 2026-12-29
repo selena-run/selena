@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- app extension 必须是沙盒的,这条没得商量:chronod 会当场拒掉不带它的扩展
+       (spike 第四轮的日志原文:"Extension is not entitled to run in the App Sandbox")。
+       ⚠️ 这只约束**扩展自己**。宿主 app 用不用沙盒是另一件事 —— spike 第五轮单变量测过:
+       Selena 本体**不需要**沙盒(那对一个要 spawn claude / node-pty / 读任意项目目录的
+       Electron 应用本来就是死路)。 -->
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <!-- 沙盒之后跟主进程说话只剩这一条路:127.0.0.1 上的 HTTP。理由见 shared/widget.ts 文件头
+       (App Group 要 `<TeamID>.<name>`,免费 personal team 给不了)。 -->
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <!-- 刻意**没有** com.apple.security.application-groups:见上。 -->
+</dict>
+</plist>

@@ -1,0 +1,4318 @@
+/* 手账 —— 纸面、粉彩、细墨线。
+ *
+ * 只动 token 和 CSS,DOM 一个不改。
+ *   · 纸色底 + 粉彩填充 + 细墨线。昼篇的选择器一律是 `:root[data-skin='shouzhang']`,不分
+ *     `[data-theme]`;夜篇整段在文件末尾,选择器多一节
+ *     `[data-theme='dark']`(0,3,0),只覆盖、不改昼篇的任何一条。
+ *   · 三条规矩:①「物件」(气泡、卡片、按钮、输入框)吃墨线 `--sz-ink`;② 面板之间只用淡线
+ *     `--border`;③ 当前项给底色 + 墨线 + 字重,不只改字色。
+ *
+ * 色值:`--sz-*` 是一组同明度、同饱和度档的粉彩。墨线 #2a211d 比正文黑亮一档,免得撞成一个色。
+ * 描边粗细 1px:线宽约为字号的 1/20,14px 正文 ≈ 0.7–1px。
+ */
+
+:root[data-skin='shouzhang'] {
+  /* ── 手账自己的色板(只在这份文件里用) ── */
+  --sz-ink: #2a211d; /* 墨线 */
+  --sz-peach: #f9e3cf; /* 我的气泡 */
+  --sz-peach-d: #f5bb93; /* 我的头像 / 主按钮 */
+  --sz-lav: #ebe5fb;
+  --sz-lav-d: #c7b6f8;
+  --sz-cyan: #dff1f3;
+  --sz-cyan-d: #a1d3e0;
+  --sz-butter: #fbf1cf;
+  --sz-butter-d: #f2d58a;
+  --sz-mint: #e0f2e3;
+  --sz-mint-d: #9fd6aa;
+  --sz-rose: #fbe0de;
+  --sz-rose-d: #f2a9a3;
+  --sz-card: #fffdf6; /* 代码块、表格、输入框 */
+  /* 助手气泡 = 奶白里混 50% 淡紫 */
+  --sz-her: color-mix(in srgb, var(--sz-lav) 50%, var(--sz-card));
+
+  /* ── 全局锚点 ── */
+  --bg: #f7f5ea; /* 纸 */
+  --panel: #fbf9f1;
+  --panel-alt: #fffdf6;
+  --wp-surface: #fbf9f1;
+  --wp-surface-alt: #fffdf6;
+  --border: #ded8d1; /* 淡分隔线 */
+  --text: #26201c;
+  --muted: #7a7068;
+  --icon: #4a403a;
+  /* 强调色取桃色那支的深档(陶土),不是 --sz-peach-d:强调色要当字色/链接色用,
+     #f5bb93 压在纸上对比度只有 ~1.7:1。#b5602e 对 --bg 约 5.4:1。
+     需要「桃色贴纸」观感的那几颗按钮(发送、主按钮)在下面单独换底色 + 墨字。 */
+  --accent: #b5602e;
+  --accent-hover: #9c4f22;
+  --accent-ring: rgba(181, 96, 46, 0.22);
+  --accent-strong: #b5602e;
+  --accent-strong-hover: #9c4f22;
+  --on-accent: #ffffff;
+  --warn: #9a6a00;
+  /* 默认借 --panel,但纸色 #fbf9f1 压 #9a6a00 只有 4.49;纯白 4.73。 */
+  --on-warn: #ffffff;
+  /* 基座 #e6c37a 是 Selena 的琥珀,不在这套色里。它 6 处当描边、1 处当底(.engpop__chip--warn,
+     那处下面单独换黄油贴纸)—— 按描边的职责取值:「语义色 42% 混淡线」的
+     配方,三颗 pill 边色一个分量;对纸面 ≈ 2:1,比 butter-d(1.36)看得见。 */
+  --warn-soft: color-mix(in srgb, #9a6a00 42%, #ded8d1);
+  --ok: #2f7a46;
+  --err: #b0413a;
+  --danger: #b0413a;
+  --danger-hover: #963630;
+  --scm-add: #2f7a46;
+  --scm-del: #b0413a;
+  --info: #2c7a8c;
+  /* 原取 #a8862a,压纸色只有 3.14:1(.tv-sect-dot 等十几处拿它当字色);压到 4.81 */
+  --brand-gold: #856818;
+  --term-bg: #f7f5ea;
+  --term-fg: #26201c;
+  --term-cursor: #26201c;
+  --term-selection: rgba(42, 33, 29, 0.2);
+
+  /* ══ 代码 / 图 / 终端 ═════════════════════════════════════════════════════════════════
+   * 下面 48 支**在 CSS 里一次都没被 var() 读过** —— 唯一的消费者是 skins/monaco-theme.ts /
+   * mermaid-theme.ts / term-theme.ts,三处都是「全有或全无」:少一支整套退回内置主题,不报错。
+   * 数值是按对比度解出来的,改完要逐条复算(正文 4.5、注释 3.0)。
+   *
+   * ⚠️ 全部写**字面值**,不写 var(--sz-*):JS 侧经 read-token.ts 读的是计算后的 color,
+   *    而 color-mix() 的计算值序列化成 `color(srgb 0.96 0.94 0.97)`(Electron 152 实测)——
+   *    monaco-theme 的 toHex 只认 rgb()/rgba() 会丢掉那一支(= 整套退回 vs),mermaid-theme 的
+   *    luminance() 会把 0.96 当成 0.96/255 读,判成深色模式。--sz-her 就是 color-mix,所以 --mmd-bg
+   *    抄的是它的算术结果 #f5f1f9,不是 var(--sz-her)。 */
+
+  /* ── Monaco(ⓒ 粉彩深色)── 底 = 卡纸(和 .md pre 同一张);床都是粉彩深档按「抬升」解的 α:
+   *    当前行 = 黄油(荧光笔划过一行,同 ⌘F 当前处)1.12 / 选区 = 淡紫 1.40 /
+   *    diff 整行 = 薄荷·玫瑰 1.12 / diff 字级 = 再叠一层到 1.27(字级画在整行上面)。
+   *    语法色:粉彩六色的色相往暗解到「六个持久床上最差刚好 ≥ 4.5」(保住轻),注释 3.0 走灰。
+   *    行尾数字 = 六床最差 / 选区。 */
+  --code-bg: #fffdf6; /* = --sz-card */
+  --code-fg: #26201c; /* 12.37 / 11.21 */
+  --code-cursor: #2a211d; /* 墨 */
+  --code-line-hl: #f2d58a56;
+  --code-selection: #c7b6f899;
+  --code-gutter: #766c65; /* --muted 压当前行只有 4.26,同色相压到 4.51(只影响行号列;
+     行号列不坐 diff 床 —— 实测) */
+  --code-gutter-active: #26201c;
+  --code-comment: #7a7068; /* 3.72 —— 次要层,判据 3.0 */
+  --code-keyword: #6d53b8; /* 4.51 淡紫 = 助手气泡的色相 */
+  --code-string: #317143; /* 4.52 薄荷 */
+  --code-number: #9c501c; /* 4.52 桃/陶土 = --accent 的色相 */
+  --code-type: #1d6d83; /* 4.53 青 */
+  --code-func: #7f6001; /* 4.52 黄油 = --brand-gold 同族 */
+  --code-punct: #4a403a; /* 7.75 = --icon,符号退半步 */
+  --code-regexp: #914f77; /* 4.50 梅紫 */
+  --code-invalid: #ae3f39; /* 4.53 ≈ --err */
+  --code-diff-add-line: #9fd6aa3e;
+  --code-diff-add-text: #9fd6aa59;
+  --code-diff-del-line: #f2a9a331;
+  --code-diff-del-text: #f2a9a342;
+
+  /* ── mermaid(ⓑ 墨线贴纸)── 节点 = 卡纸 + 墨线,和代码块/表格同一套语言;子图 = 黄油便签。
+   *    图坐在两张底上(聊天里的助手气泡 --sz-her、「看大图」的 --bg),下面的数取两张里最差的。 */
+  --mmd-bg: #f5f1f9; /* = --sz-her 的算术结果,为什么不写 var() 见本段头 ⚠️ */
+  --mmd-node: #fffdf6;
+  --mmd-node-ink: #26201c; /* 15.80 压 node */
+  --mmd-node-border: #2a211d; /* 14.42 压底 */
+  --mmd-line: #7a7068; /* 4.33 压底 */
+  --mmd-ink: #26201c; /* 14.42 压底 */
+  --mmd-label-bg: #fffdf6;
+  --mmd-cluster: #fbf1cf; /* = --sz-butter */
+  --mmd-cluster-border: #7a7068; /* 4.28 压 cluster —— 子图边框是信息,不能吃 --border(1.3) */
+  --mmd-alt: #dff1f3; /* = --sz-cyan */
+  --mmd-note: #f5bb93; /* = --sz-peach-d,便签 */
+  --mmd-note-ink: #2a211d; /* 9.31 */
+
+  /* ── 终端 ANSI 十六色(ⓑ 粉彩深色,white 当字色用)── 对 --term-bg 量。
+   *    暗底的皮可以不给 ANSI(不改别人程序的颜色);这里给,是因为 xterm 内置的 Tango 在
+   *    这张浅纸上 16 支里 11 支不到 4.5(黄 2.29、亮绿 1.48),不改就是读不出来。
+   *    常规档 L 解到 4.6、亮档同色相更深更饱和解到 7.5 —— 浅底上「亮」不能真的变亮。
+   *    代价:亮/常规两档的 ΔE76 只有 13.5–33.8,比暗底皮的 19.2 低;浅底上是硬限,探针只打数。
+   *    blue 取 268°(粉彩里没有蓝),cyan 从 220° 推到 212°,否则 ls 的目录和符号链接分不开。
+   *    ANSI 15 brightWhite 全表唯一不过 4.5,刻意:它在浅底上的语义就是「几乎看不见」(TUI 画边框/
+   *    占位),压到 4.5 就和 white 撞成一支 —— 探针给它单独的 3.0。代价:彩底白字的角标
+   *    (\e[97;41m 那种)只有 ~1.5,把 white 压深能救它,但会让单独的白字掉到 1.07,所以不救。 */
+  --term-ansi-black: #2a211d; /* 14.40 墨 */
+  --term-ansi-red: #b54f46; /* 4.60 */
+  --term-ansi-green: #3c7b4d; /* 4.65 */
+  --term-ansi-yellow: #8b6a06; /* 4.61 */
+  --term-ansi-blue: #556cb0; /* 4.62 */
+  --term-ansi-magenta: #9c5981; /* 4.62 */
+  --term-ansi-cyan: #267988; /* 4.60 */
+  --term-ansi-white: #746a63; /* 4.82 */
+  --term-ansi-bright-black: #534942; /* 8.00 —— git 短哈希、次要字 */
+  --term-ansi-bright-red: #a10611; /* 7.53 */
+  --term-ansi-bright-green: #015b28; /* 7.60 */
+  --term-ansi-bright-yellow: #644b03; /* 7.53 */
+  --term-ansi-bright-blue: #2a43b4; /* 7.50 */
+  --term-ansi-bright-magenta: #93126c; /* 7.55 */
+  --term-ansi-bright-cyan: #045764; /* 7.52 */
+  --term-ansi-bright-white: #978c84; /* 3.00 —— 刻意,见上 */
+
+  /* 形:圆角比 Selena 大一档(参考图气泡 ≈ 12px);全平,投影只留浮层那两档的一点点 */
+  --r-xs: 5px;
+  --r-sm: 8px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 14px;
+  --elev-1: none;
+  --elev-2: 0 10px 24px -14px rgba(42, 33, 29, 0.35);
+  --elev-3: 0 20px 44px -18px rgba(42, 33, 29, 0.4);
+  --bw: 1px;
+  --blur-pane: 0px;
+}
+
+/* ── macOS 毛玻璃:收成实色纸面 —— 半透明的 frost 会让桌面底色透进来,纸就不是纸了。
+   选择器写满 [data-platform][data-skin],特指度比 styles.css 里 [data-platform][data-theme]
+   那几块高一级,用户 theme 停在深色/跟随系统时也盖得住。 */
+:root[data-platform='darwin'][data-skin='shouzhang'] {
+  --frost-veil: #f7f5ea;
+  --frost-panel: #fbf9f1;
+  --frost-panel-alt: #fffdf6;
+  --frost-border: #ded8d1;
+  --frost-popover: #fbf9f1;
+  --frost-popover-alt: rgba(42, 33, 29, 0.06);
+  --frost-popover-border: #ded8d1;
+}
+:root[data-platform='darwin'][data-skin='shouzhang']:not([data-wallpaper='on']) body {
+  background: var(--bg);
+}
+:root[data-platform='darwin'][data-skin='shouzhang'] .picker__menu,
+:root[data-platform='darwin'][data-skin='shouzhang'] .mention__menu,
+:root[data-platform='darwin'][data-skin='shouzhang'] .rewind__menu {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* ═══ 聊天区 ═══════════════════════════════════════════════════════════════ */
+
+/* 正文 14px(只这一支皮、只聊天区)。改的是变量不是 font-size:.msg / .md / 输入框都读
+   --fs-md,在 .chat__log 上重定义就只落在聊天里,侧栏/设置页不受影响。--fs-sm(工具行、表格、
+   通知)不跟着涨 —— 那一档是"过程",和正文拉开一级正好。 */
+:root[data-skin='shouzhang'] .chat__log,
+:root[data-skin='shouzhang'] .composer__box {
+  --fs-md: 14px;
+}
+
+/* 我的气泡:取样桃色 + 墨线(参考图里"我"那一列)。 */
+:root[data-skin='shouzhang'] .msg--user {
+  background: var(--sz-peach);
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: var(--r-lg);
+}
+/* 三行截断的渐隐必须落到同一个桃色,不然底部会浮出一条基座的淡紫。 */
+:root[data-skin='shouzhang'] .msg--user--clipped::after {
+  background: linear-gradient(to bottom, transparent, var(--sz-peach));
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+}
+
+/* 代码块 / 表格:奶白卡 + 墨线。这两样是正文里"拿出来给你看的东西",和参考图里气泡同一类
+   物件,所以吃墨线;它们内部的分隔仍走淡线 --border(规矩②)。
+   ⚠️ 工具的 IN/OUT 卡(.toolio)**刻意不描墨**:基座把它压成配角(底沉一档、边淡一档),
+   不描墨(一屏三张工具卡会比正文还抢眼),只换成奶白底,边框留基座的淡线。 */
+:root[data-skin='shouzhang'] .md pre {
+  background: var(--sz-card);
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: var(--r-md);
+}
+:root[data-skin='shouzhang'] .toolio {
+  background: var(--sz-card);
+}
+/* 表格:基座是 display:block + 每格一圈边,外框没有独立的线。墨线画在 table 自己身上,
+   最外一圈格线摘掉,免得墨线内侧再贴一道淡线成双线;圆角靠 overflow 裁(基座已是 auto)。 */
+:root[data-skin='shouzhang'] .md table {
+  width: max-content;
+  max-width: 100%;
+  background: var(--sz-card);
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: var(--r-md);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+:root[data-skin='shouzhang'] .md th,
+:root[data-skin='shouzhang'] .md td {
+  border: 0;
+  border-right: var(--bw) solid var(--border);
+  border-bottom: var(--bw) solid var(--border);
+}
+:root[data-skin='shouzhang'] .md tr > :last-child {
+  border-right: 0;
+}
+:root[data-skin='shouzhang'] .md tbody tr:last-child > * {
+  border-bottom: 0;
+}
+:root[data-skin='shouzhang'] .md th {
+  background: var(--sz-butter);
+  border-bottom-color: var(--sz-ink);
+}
+
+/* 通知:warn / err 两档是"要停下来读的",给贴纸底色 + 墨线;info 那档基座已脱框(is-plain),不碰。 */
+:root[data-skin='shouzhang'] .msg--notice-warn:not(.is-plain) {
+  color: var(--text);
+  background: var(--sz-butter);
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .msg--notice-error:not(.is-plain) {
+  color: var(--text);
+  background: var(--sz-rose);
+  border-color: var(--sz-ink);
+}
+
+/* ═══ 输入区 ═══════════════════════════════════════════════════════════════ */
+
+/* 输入框:奶白 + 墨线 + 大一档圆角。⚠️ 这条是 (0,3,0),会压过基座 `.chat__input:focus`(0,2,0)
+   的金色描边 —— 所以下面那条 focus 必须自己写全,否则聚焦态在这支皮下没有任何变化。 */
+:root[data-skin='shouzhang'] .chat__input {
+  background: var(--sz-card);
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: var(--r-xl);
+}
+:root[data-skin='shouzhang'] .chat__input:focus {
+  border-color: var(--sz-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sz-peach-d) 45%, transparent);
+}
+
+/* 发送:桃色贴纸 + 墨字墨线(不是陶土实心块 —— 那支色留给字色/链接用)。 */
+:root[data-skin='shouzhang'] .composer__send {
+  color: var(--sz-ink);
+  background: var(--sz-peach-d);
+  border: var(--bw) solid var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .composer__send:hover {
+  background: color-mix(in srgb, var(--sz-peach-d) 80%, var(--sz-ink));
+}
+
+/* 放大 / 收回角标 = 一张相角贴。基座那道 2px 灰弧半径是 --r-md - 4,
+   和这支皮 14px 的框角不同心,颜色也是灰不是墨 —— 换成 22×22 的桃色三角贴:两条直角边贴框的
+   上沿 / 右沿,外弧和框角同圆心(墨线压在框线上),斜边一道墨线,里面印一支小箭头
+   (展开 ↗ / 收回 ↙,跟 aria-pressed 换)。hover / 键盘聚焦 = 桃色深一档,不再铺灰块。
+   · .composer__grow-hot(基座 hover 才露的图标)整个不要,箭头已经印在贴纸上;
+   · data URI 读不了 var:框线 #2a211d(--sz-ink)、箭头 #26201c(--text)、底 #f5bb93(--sz-peach-d)
+     / #ec9f6c 刻意分成几支不同的字面色,夜篇的生成脚本各换各的;
+   · 四条规则的选择器末尾各不相同,swapUrl 按「整串选择器 endsWith」抽 URL,改选择器要一起改那边;
+   · 基座 hover 把 idle 的 opacity 打到 0,这里每条都写回 1。 */
+:root[data-skin='shouzhang'] .composer__grow {
+  top: 0;
+  right: 0;
+  width: 26px;
+  height: 26px;
+  background: none;
+}
+:root[data-skin='shouzhang'] .composer__grow:hover,
+:root[data-skin='shouzhang'] .composer__grow:focus-visible {
+  background: none;
+}
+:root[data-skin='shouzhang'] .composer__grow-hot {
+  display: none;
+}
+:root[data-skin='shouzhang'] .composer__grow-idle {
+  top: 0;
+  right: 0;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 0;
+  opacity: 1;
+  background: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23f5bb93'%20stroke%3D'%232a211d'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2326201c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M11.6%209.8L16%205.4'%2F%3E%3Cpath%20d%3D'M12.6%205.2H16.2V8.8'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E") 0 0 / 100% 100% no-repeat;
+}
+:root[data-skin='shouzhang'] .composer__grow[aria-pressed='true'] .composer__grow-idle {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23f5bb93'%20stroke%3D'%232a211d'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2326201c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M16.4%205.4L12%209.8'%2F%3E%3Cpath%20d%3D'M11.8%206.6V10H15.2'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+}
+:root[data-skin='shouzhang'] .composer__grow:hover .composer__grow-idle,
+:root[data-skin='shouzhang'] .composer__grow:focus-visible .composer__grow-idle {
+  opacity: 1;
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23ec9f6c'%20stroke%3D'%232a211d'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2326201c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M11.6%209.8L16%205.4'%2F%3E%3Cpath%20d%3D'M12.6%205.2H16.2V8.8'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+}
+:root[data-skin='shouzhang'] .composer__grow[aria-pressed='true']:hover .composer__grow-idle,
+:root[data-skin='shouzhang'] .composer__grow[aria-pressed='true']:focus-visible .composer__grow-idle {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23ec9f6c'%20stroke%3D'%232a211d'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2326201c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M16.4%205.4L12%209.8'%2F%3E%3Cpath%20d%3D'M11.8%206.6V10H15.2'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+}
+
+/* 贴图缩略图 / 附件 chip:基座是灰边 + 黑底白 ×(像系统控件),换成墨线 + 奶白圆贴,× 用墨色。 */
+:root[data-skin='shouzhang'] .composer__thumb {
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .composer__thumb-x {
+  top: 2px;
+  right: 2px;
+  color: var(--sz-ink);
+  background: var(--sz-card);
+  box-shadow: inset 0 0 0 1px var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .composer__thumb-x:hover {
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] .composer__chip {
+  background: var(--sz-card);
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .composer__chip-x:hover {
+  color: var(--sz-ink);
+  background: var(--sz-peach);
+}
+
+/* 侧问(岔开问一句)面板:黄油纸底 + 墨线 + 大一档圆角;里面那只输入框同主输入框(奶白 + 墨线 + 桃色聚焦光圈)。 */
+:root[data-skin='shouzhang'] .sidechat {
+  background: var(--sz-butter);
+  border-color: var(--sz-ink);
+  border-radius: var(--r-lg);
+}
+:root[data-skin='shouzhang'] .sidechat__input {
+  background: var(--sz-card);
+  border-color: var(--sz-ink);
+  border-radius: var(--r-md);
+}
+:root[data-skin='shouzhang'] .sidechat__input:focus-visible {
+  border-color: var(--sz-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sz-peach-d) 45%, transparent);
+}
+:root[data-skin='shouzhang'] .sidechat__x:hover {
+  color: var(--sz-ink);
+  background: var(--hover);
+}
+
+/* ═══ 按钮 / 当前项 ════════════════════════════════════════════════════════ */
+
+/* 主按钮同发送那颗;次要按钮(.btn--ghost)只换墨线,底色保持纸面。 */
+:root[data-skin='shouzhang'] .btn {
+  color: var(--sz-ink);
+  background: var(--sz-peach-d);
+  border: var(--bw) solid var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .btn:hover {
+  background: color-mix(in srgb, var(--sz-peach-d) 80%, var(--sz-ink));
+}
+:root[data-skin='shouzhang'] .btn--ghost {
+  color: var(--text);
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .btn--ghost:hover {
+  background: var(--sz-peach);
+}
+/* 危险按钮(回滚、发到 online、确认删除):同一条墨线,底换成红 —— 不单独写就会被上面 .btn 的桃色盖掉。 */
+:root[data-skin='shouzhang'] .btn--danger {
+  color: var(--on-accent);
+  background: var(--danger);
+}
+:root[data-skin='shouzhang'] .btn--danger:hover {
+  background: var(--danger-hover);
+}
+:root[data-skin='shouzhang'] :is(.btn--confirm, .btn--confirm:hover) {
+  color: var(--on-accent);
+  background: var(--scm-del);
+}
+
+/* 分段控件:背景归滑动指示条,它读 --seg-bg / --seg-shadow 两个旋钮(基座「分段控件的滑动
+   指示条」那段)。墨线借 shadow 画 —— 指示条没有 border 这个零件。字色从白换回墨。 */
+:root[data-skin='shouzhang'] .segmented {
+  --seg-bg: var(--sz-peach);
+  --seg-shadow: 0 0 0 var(--bw) var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .segmented__btn.is-active {
+  color: var(--sz-ink);
+  font-weight: 600;
+}
+
+/* 侧栏当前会话:淡紫底 + 字重(规矩③:不只改字色)。
+   不加墨线 —— 侧栏是"面板",一列墨框会比聊天区还吵。 */
+:root[data-skin='shouzhang'] .sidebar__item.is-active {
+  background: var(--sz-lav);
+  font-weight: 600;
+}
+
+/* 标签栏 safari 那档(默认)整个换成了索引贴,见文件后面「手账元素(二)」的 ④。 */
+:root[data-skin='shouzhang'] .tab.is-active {
+  font-weight: 600;
+}
+
+/* ═══ 顶栏品牌 ═══════════════════════════════════════════════════════════════
+   图形两颗(贴纸标志 / 胶带藤)按图形槽位换图,图在 art/;题注文字在清单 skins[].brand。 */
+:root[data-skin='shouzhang'] {
+  /* 字标三处(顶栏 .brand__name、空会话页 .chat__empty-brand、设置·关于 .settings__about-name)
+     都读这两组:字体换 Noteworthy(那台 mac 实测装了,Light/Bold 两档),渐变三支全收成墨 =
+     纯色墨字,不用逐处去拆 background-clip。 */
+  --font-display: 'Noteworthy', 'Chalkboard SE', 'Marker Felt', cursive;
+  --brand-grad-a: var(--sz-ink);
+  --brand-grad-b: var(--sz-ink);
+  --brand-grad-c: var(--sz-ink);
+  --brand-sub: var(--muted);
+  /* 贴纸的投影画在 svg 里(偏移 1.5 的硬边墨块),CSS 这层的柔影会叠成第二道 */
+  --brand-mark-shadow: none;
+}
+/* ── 品牌图形:按图形槽位(`data-slot`)换图。标志、胶带藤是按深浅两档烘好的 SVG(墨 / 淡紫 / 奶白卡纸 /
+   桃 / 黄油这几支 --sz-* 的值烘进去了),改色要重烘 art/。 */
+:root[data-skin='shouzhang'] svg[data-slot='brand-mark'] > *,
+:root[data-skin='shouzhang'] svg[data-slot='brand-vine'] > *,
+:root[data-skin='shouzhang'] svg[data-slot='butler-avatar'] > * {
+  display: none;
+}
+:root[data-skin='shouzhang'] svg[data-slot='brand-mark'] {
+  display: block;
+  /* 贴纸的圆角 + 墨线 + 右下硬投影全画在图里(rx 8/32)。宿主类给的 border-radius
+     (.brand__mark 的 --r-xl 14px、.chat__empty-mark 同、.perm-card__mark 的 --r-sm 8px)
+     会把盒子按更大的圆角裁掉,四个角的墨线和右下投影被削没 —— 这里一律归零。 */
+  border-radius: 0;
+  background: url('./art/brand-mark.light.svg') center / contain no-repeat;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] svg[data-slot='brand-mark'] {
+  background-image: url('./art/brand-mark.dark.svg');
+}
+:root[data-skin='shouzhang'] svg[data-slot='brand-vine'] {
+  /* viewBox 0 0 120 38 = lockup 原尺寸,坐标就是 lockup 内的 px —— 默认 top 12 是给 selena
+     那条 200×34 的藤算的,这里归零;槽位那颗 svg 是 200×34 的盒,高度要显式给 38 */
+  top: 0;
+  height: 38px;
+  background: url('./art/brand-vine.light.svg') center / contain no-repeat;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] svg[data-slot='brand-vine'] {
+  background-image: url('./art/brand-vine.dark.svg');
+}
+/* 字标压在胶带上面:App.tsx 里 `.brand__wm` 在 `<BrandVine />` 之前进 DOM,两者都是
+   position:absolute、都没 z-index ⇒ 按 DOM 序后画的胶带盖住字。所以这里给 z-index 1。 */
+:root[data-skin='shouzhang'] .brand__wm {
+  z-index: 1;
+}
+/* Noteworthy 只有 300 / 700 两档,基座的 500 会落到 Light,细得压不住胶带 */
+:root[data-skin='shouzhang'] .brand__name,
+:root[data-skin='shouzhang'] .chat__empty-brand,
+:root[data-skin='shouzhang'] .settings__about-name {
+  font-weight: 700;
+}
+:root[data-skin='shouzhang'] .brand__name {
+  font-size: 16px;
+  letter-spacing: 0.3px;
+}
+/* ── 中文手写体:小赖字体(Xiaolai SC,OFL)GB2312 全集子集 ──────────────────────────
+   macOS 自带的只有西文手写体(Noteworthy 等),中文手写感只能打包;子集怎么切见 tools/subset-font.py 头注。
+   url() 而不是 data URI:1.4MB base64 每次换皮都要整份解析一遍;
+   url() 指向包里的独立文件,只有下面三条规则真用到时才去取。
+   只喂三处**固定文案**(题注 / 空会话页问候 / 秘书副标),不进 --font-ui:正文里是用户
+   自己的字,GB2312 外的字会回落苹方、同一行两种字形。 */
+@font-face {
+  font-family: 'shouzhang-xiaolai';
+  font-weight: 400;
+  font-style: normal;
+  src: url('./fonts/xiaolai-gb2312.woff2') format('woff2');
+}
+/* 题注是汉字:Playfair 斜体没有汉字字形,回落之后是伪斜体切变 → 正体手写 */
+:root[data-skin='shouzhang'] .brand__sub {
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-style: normal;
+  letter-spacing: 0.5px;
+}
+/* 问候:基座 600,手写体只有 400 一档,600 会被合成假粗(笔画糊成一团)→ 400 */
+:root[data-skin='shouzhang'] .chat__empty-title {
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-weight: 400;
+}
+
+/* ═══ 秘书抽屉 ═════════════════════════════════════════════════════════════
+   便签拼贴:
+     · 外壳:纸面 + 1px 墨线 + 3px 硬投影;玻璃、模糊、柔影全撤。
+     · 看板四块各是一张便签:简报 = 奶油黄、今天 = 薄荷、待裁决/等你发的回复 = 淡紫、
+       需要你关注 = 玫瑰;每张 1px 墨线 + 2px 硬投影,顶上贴一截斜着的和纸胶带 —— **只有胶带歪**,
+       便签本身摆正(B 和 B′ 的唯一差别)。
+     · 抽屉头:原来那枚灰月牙水印换成和顶栏同一套「胶带 + 星星」。
+
+   ⚠️ 外壳的硬投影**画在盒子里面**(`::before` 那张纸面 + 右/下各让出 3px),不是给 `.butler-drawer`
+      直接上 box-shadow:抽屉是独立 WebContentsView,视图尺寸按卡片 offsetWidth/Height 上报
+      (butler-standalone.tsx),再按 shared/butler-bleed.ts 的出血量放大 —— bounce 档右侧出血
+      只有 `side`、底部 4px,sway 档左右 26 但底部 0。投影画在盒外,右边和下边会被视图边缘切掉。
+   ⚠️ 这张表挂在 `.butler-drawer` 元素自己身上,不分 `[data-theme]`;夜篇在文件末尾**同样挂在
+      `.butler-drawer` 上**整张重写(挂 :root 会被这里的元素级声明压掉)。抽屉和应用的极性在这支
+      皮下恒相同(butler-skin-readiness 担心的那类反相在这里不会发生)。 */
+:root[data-skin='shouzhang'] {
+  /* 和纸胶带的纹样:45° 斜条,深色条 4px + 半透白 1.6px。四种色在抽屉便签、挂绳、新会话卡上复用。 */
+  --sz-tape-peach: repeating-linear-gradient(45deg, rgba(245, 187, 147, 0.85) 0 4px, rgba(255, 255, 255, 0.55) 4px 5.6px);
+  --sz-tape-cyan: repeating-linear-gradient(45deg, rgba(161, 211, 224, 0.9) 0 4px, rgba(255, 255, 255, 0.55) 4px 5.6px);
+  --sz-tape-lav: repeating-linear-gradient(45deg, rgba(199, 182, 248, 0.9) 0 4px, rgba(255, 255, 255, 0.55) 4px 5.6px);
+  --sz-tape-butter: repeating-linear-gradient(45deg, rgba(242, 213, 138, 0.9) 0 4px, rgba(255, 255, 255, 0.55) 4px 5.6px);
+}
+:root[data-skin='shouzhang'] .butler-drawer {
+  --fill-1: rgba(42, 33, 29, 0.05);
+  --hover: rgba(42, 33, 29, 0.08);
+  --border-soft: rgba(42, 33, 29, 0.14);
+
+  --butler-on-accent: var(--on-accent);
+  /* 功能色 = 本皮 :root 那几支的字面值(压在奶油/薄荷/淡紫上都过 4.5)。 */
+  --butler-status-ok: #2f7a46;
+  --butler-status-danger: #b0413a;
+  --butler-status-warn: #9a6a00;
+  --butler-status-warn-tint: rgba(154, 106, 0, 0.1);
+  --butler-status-danger-tint: rgba(176, 65, 58, 0.1);
+  --butler-status-info: #2c7a8c;
+  --butler-status-gold: #a8862a;
+  --butler-status-gold-ink: #7d6114;
+  --butler-status-danger-ink: #b0413a;
+  --butler-status-ok-ink: #2f7a46;
+
+  --butler-shell-shadow: none;
+  --butler-glass-legacy-dark: var(--panel);
+  --butler-shell-shadow-legacy-dark: none;
+  --butler-slate-ink: var(--sz-ink);
+  --butler-slate-ink-soft: rgba(42, 33, 29, 0.62);
+  --butler-slate-ink-faint: rgba(42, 33, 29, 0.45);
+
+  /* 头/输入区那两道分隔线:平时是一条淡墨线,中段一点桃色;办事时那点桃色来回扫(基座的
+     butler-seam-flow)—— 「她在忙」的唯一信号还在,只是换了颜色。投影一律去掉。 */
+  --butler-seam-a: rgba(42, 33, 29, 0.16);
+  --butler-seam-b: var(--sz-peach-d);
+  --butler-seam-shadow-b: 0 0 0 0 transparent;
+  --butler-seam-shadow-t: 0 0 0 0 transparent;
+
+  --butler-avatar-sheen: none;
+  --butler-avatar-ink: var(--sz-ink);
+  /* 头像磁贴不发光;办事时 butler-avatar-pulse 把它脉动成一圈 3px 桃色(静息必须写成
+     0 0 0 0 transparent 而不是 none:基座把它放在多层 box-shadow 列表里,列表里出现 none 整条声明作废)。 */
+  --butler-avatar-halo-shadow: 0 0 0 0 transparent;
+  --butler-avatar-halo-shadow-peak: 0 0 0 3px rgba(245, 187, 147, 0.55);
+  --butler-avatar-tint: transparent;
+  --butler-accent-deep: var(--accent);
+  --butler-id-ink: rgba(42, 33, 29, 0.62);
+
+  --butler-input-glass: var(--sz-card);
+  --butler-input-border: var(--sz-ink);
+  --butler-input-shine: none;
+
+  --butler-cta-hover-bg: var(--sz-peach);
+  --butler-cta-hover-ink: var(--sz-ink);
+  --butler-dot-ink: var(--sz-ink);
+  --butler-msgbubble-gradient: var(--sz-peach);
+  --butler-headerbtn-bg: rgba(255, 255, 255, 0.7);
+  --butler-headerbtn-border: var(--sz-ink);
+  --butler-headerbtn-ink: var(--sz-ink);
+  --butler-headerbtn-hover-bg: var(--sz-peach);
+  /* 下半(输入区)不再沉一档:纸面是实色,半透明白压上去只会在底部两个圆角处探出方角。 */
+  --butler-sheet-bg: transparent;
+  --butler-sheet-shadow: 0 0 0 0 transparent;
+  --butler-badge-attn-ink: #9a6a00;
+  --butler-shimmer-gradient: linear-gradient(90deg, #b5602e, #f5bb93, #c7b6f8, #b5602e);
+  --butler-attn-mr-border: rgba(181, 96, 46, 0.55);
+  --butler-attn-mr-tint: rgba(181, 96, 46, 0.05);
+  --butler-ink-border: rgba(42, 33, 29, 0.28);
+  --butler-ink-tint: rgba(42, 33, 29, 0.035);
+  --butler-sh-ink: rgba(42, 33, 29, 0.16);
+  --butler-answered-ink: #9a6a00;
+
+  --butler-glass: var(--panel);
+  --butler-blur: 0px;
+  --butler-ink: var(--sz-ink);
+  /* 0.68:压在四色便签里最深的那张(淡紫 #ebe5fb)上 ≈ 5.0:1,过小字 4.5。 */
+  --butler-ink-soft: rgba(42, 33, 29, 0.68);
+  --butler-ink-faint: rgba(42, 33, 29, 0.45);
+  --butler-ink-wash: rgba(42, 33, 29, 0.06);
+  --butler-ink-wash-strong: rgba(42, 33, 29, 0.1);
+  --butler-head-glow: none;
+
+  /* 外壳:见本节头注第一条 ⚠️。盒子本身透明、右/下各让出 3px,纸面和投影由 ::before 画。 */
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+  padding: 0 3px 3px 0;
+}
+:root[data-skin='shouzhang'] .butler-drawer::before {
+  content: '';
+  position: absolute;
+  inset: 0 3px 3px 0;
+  z-index: 0;
+  pointer-events: none;
+  background: var(--panel);
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: var(--butler-r);
+  box-shadow: 3px 3px 0 var(--sz-ink);
+}
+/* 挂绳 k1/k3 在卡片上挖的那个孔(styles.css「孔」那段 mask)—— 手账下换成胶带贴着,没有孔。 */
+:root[data-skin='shouzhang'][data-hanger] .butler-drawer {
+  -webkit-mask: none;
+  mask: none;
+}
+
+/* 抽屉头:灰月牙水印 → 和顶栏同一套「胶带 + 星星」(顶栏那套在 glyphs/brand.tsx
+   `BrandVineShouzhang`,这里是同一条胶带 path + 同一颗星的 data URI,坐标原样搬,只裁了 viewBox)。
+   ⚠️ 横位置跟着挂绳落点 `--bh-hang` 往左让 22px,不能贴右缘写死:挂绳(竖胶带)的下端就压在
+      卡片右上那一段,用 `right 18px` 的话两条胶带会撞成一个十字。max(150px) 兜住名字那一列。 */
+:root[data-skin='shouzhang'] .butler-drawer .butler-drawer__head::after {
+  opacity: 1;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='36 2 80 30'%3E%3Cdefs%3E%3Cpattern id='t' width='4' height='4' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'%3E%3Crect width='4' height='4' fill='%23f5bb93'/%3E%3Crect width='1.6' height='4' fill='%23fff' opacity='.35'/%3E%3C/pattern%3E%3C/defs%3E%3Cpath d='M40 13.5l1.2 1.3-1.2 1.4 1.2 1.3-1.2 1.4 1.2 1.3-1.2 1.3H96l-1.2-1.3 1.2-1.3-1.2-1.4 1.2-1.3-1.2-1.4 1.2-1.3z' fill='url(%23t)' opacity='.75' transform='rotate(-2.5 68 17)'/%3E%3Cpath transform='translate(39 -1)' d='M68 6.2l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z' fill='%23f2d58a' stroke='%232a211d' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E")
+    no-repeat max(150px, calc(var(--bh-hang, 380px) - 102px)) center / 80px 30px;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+/* 头像:磁贴底撤掉,直接放那本线圈手账本(art/butler-avatar.*.svg,自带墨线)。
+   尺寸挂在**容器**上,标题栏那颗 18px 的不跟着变。 */
+:root[data-skin='shouzhang'] [data-slot='butler-avatar'] {
+  display: block;
+  /* 本子的圆角画在图里;标题栏 `.titlebar__butler-face` 的 50% 会把它裁成圆 */
+  border-radius: 0;
+  background: url('./art/butler-avatar.light.svg') center / contain no-repeat;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] [data-slot='butler-avatar'] {
+  background-image: url('./art/butler-avatar.dark.svg');
+}
+/* 上传的头像是 img:`content` 换图源;内联的 50% 圆角和 cover 要压掉(内联样式只有 !important 盖得过) */
+:root[data-skin='shouzhang'] img[data-slot='butler-avatar'] {
+  content: url('./art/butler-avatar.light.svg');
+  border-radius: 0 !important;
+  object-fit: contain !important;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] img[data-slot='butler-avatar'] {
+  content: url('./art/butler-avatar.dark.svg');
+}
+:root[data-skin='shouzhang'] .butler-drawer__avatar [data-slot='butler-avatar'] {
+  width: 36px !important;
+  height: 36px !important;
+}
+/* 标题栏那颗办事时的呼吸:光沿**本子的轮廓**发,不沿元素盒子发。
+   基座的 butler-btn-breathe 用 box-shadow,前提是头像是圆的;这里圆角压成了 0,而 box-shadow 不画
+   盒子里面 —— 四周染了桃色、盒内透明处还是标题栏的奶白,读成本子垫着一块白方底()。
+   drop-shadow 跟着图的 alpha 走,线圈之间的空隙也一起染上。
+   ⚠️ 4px 不是抄漏:drop-shadow 的模糊值按标准差算,约等于 box-shadow 的 8px。 */
+:root[data-skin='shouzhang'] .titlebar__butler-btn.is-working .titlebar__butler-face {
+  animation-name: shouzhang-face-breathe;
+}
+@keyframes shouzhang-face-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+    filter: drop-shadow(0 0 0 transparent);
+  }
+  50% {
+    transform: scale(1.1);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) var(--breathe-glow), transparent));
+  }
+}
+
+/* ── 便签 ── */
+:root[data-skin='shouzhang'] .butler-drawer .butler-brief__items,
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec {
+  position: relative;
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: 4px 4px 10px 4px;
+  box-shadow: 2px 2px 0 var(--sz-ink);
+  /* 上内边距多给 4px,给胶带让出位置 */
+  padding-top: 12px;
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-brief__items {
+  margin-top: 4px;
+  background: var(--sz-butter);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec {
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec:has(.butler__today) {
+  background: var(--sz-mint);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec:has(.butler__list--proposals) {
+  background: var(--sz-lav);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec:has(.butler__attn) {
+  background: var(--sz-rose);
+}
+/* 胶带:64×15,斜 −2.5°,跨在便签上缘(一半在纸外)。每张便签换一种胶带色、换一个落点,
+   免得四截胶带排成一列像表格的列头。 */
+:root[data-skin='shouzhang'] .butler-drawer .butler-brief__items::before,
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec::before {
+  content: '';
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  width: 64px;
+  height: 15px;
+  margin-left: -32px;
+  background: var(--sz-tape-peach);
+  transform: rotate(-2.5deg);
+  opacity: 0.9;
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec:has(.butler__today)::before {
+  left: 78%;
+  background: var(--sz-tape-lav);
+  transform: rotate(2deg);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec:has(.butler__list--proposals)::before {
+  left: 22%;
+  background: var(--sz-tape-cyan);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-sec:has(.butler__attn)::before {
+  left: 30%;
+  background: var(--sz-tape-butter);
+  transform: rotate(1.5deg);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-brief__dot {
+  background: var(--sz-ink);
+}
+
+/* ── 贴纸:快捷 chip(墨线 + 1.5px 硬投影)、「去看看」与节头按钮(墨线、半透白底,不投影 ——
+   它们每行一颗,全投影的话一张便签上立着三四个小方块,抢过 chip)。 ── */
+:root[data-skin='shouzhang'] .butler-drawer .butler-chip {
+  background: var(--sz-card);
+  border: var(--bw) solid var(--sz-ink);
+  box-shadow: 1.5px 1.5px 0 var(--sz-ink);
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-chip:hover:not(:disabled) {
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-brief__cta,
+:root[data-skin='shouzhang'] .butler-drawer .pane__header-btn {
+  background: rgba(255, 255, 255, 0.7);
+  border: var(--bw) solid var(--sz-ink);
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler-brief__cta:hover,
+:root[data-skin='shouzhang'] .butler-drawer .pane__header-btn:hover:not(:disabled) {
+  background: var(--sz-peach);
+  color: var(--sz-ink);
+}
+
+/* ── 待裁决卡:便签上再压一张奶白小卡(淡墨线,不描实墨 —— 实墨留给便签本身那一层)。
+   两颗动作药丸是贴纸:墨线 + 奶白底。 ── */
+:root[data-skin='shouzhang'] .butler-drawer .butler__proposal {
+  background: rgba(255, 253, 246, 0.85);
+  border: var(--bw) solid rgba(42, 33, 29, 0.25);
+  border-radius: 8px;
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler__cardact {
+  background: var(--sz-card);
+  border-color: var(--sz-ink);
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .butler-drawer .butler__cardact:hover:not(:disabled) {
+  background: var(--sz-peach);
+  color: var(--sz-ink);
+}
+
+/* ── 输入框:和主输入框同一种(奶白 + 墨线),聚焦时外面一圈桃色。 ── */
+:root[data-skin='shouzhang'] .butler-drawer .settings__input,
+:root[data-skin='shouzhang'] .butler-drawer .butler__input {
+  background: var(--sz-card);
+  border: var(--bw) solid var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .butler-drawer .settings__input:focus,
+:root[data-skin='shouzhang'] .butler-drawer .butler__input:focus {
+  border-color: var(--sz-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sz-peach-d) 45%, transparent);
+}
+
+/* 抽屉对话里「我」的气泡:同主聊天区(桃色 + 墨线 + 墨字)。 */
+:root[data-skin='shouzhang'] .butler-drawer .butler__msg--user {
+  color: var(--sz-ink);
+  border: var(--bw) solid var(--sz-ink);
+}
+
+/* ── 语音键(2-2a):三色流光球 → 桃色圆贴纸 + 墨线麦克风。主输入框那颗共用同一份 CSS,
+   一起换。clip-path 必须摘:它会把硬投影裁掉(基座给它是为了裁三颗模糊光斑,光斑这里不画了)。 ── */
+:root[data-skin='shouzhang'] .butler-orb {
+  clip-path: none;
+  background: var(--sz-peach-d)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='5.5' y='1.8' width='5' height='8' rx='2.5' fill='%23fffdf6' stroke='%232a211d' stroke-width='1.3'/%3E%3Cpath d='M3.3 7.6a4.7 4.7 0 0 0 9.4 0M8 12.4v2' fill='none' stroke='%232a211d' stroke-width='1.4' stroke-linecap='round'/%3E%3C/svg%3E")
+    no-repeat center / 17px 17px;
+  border: var(--bw) solid var(--sz-ink);
+  box-shadow: 1.5px 1.5px 0 var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .butler-orb span {
+  display: none;
+}
+/* 录音中:换玫瑰色 + 外面一圈桃色在呼吸(基座那颗靠光斑加速表达,光斑撤了得另给一个"在动"的信号)。 */
+:root[data-skin='shouzhang'] .butler-orb--recording {
+  background-color: var(--sz-rose-d);
+  animation: shouzhang-orb-rec 1.2s ease-in-out infinite alternate;
+}
+@keyframes shouzhang-orb-rec {
+  from {
+    box-shadow: 1.5px 1.5px 0 var(--sz-ink), 0 0 0 0 rgba(245, 187, 147, 0.7);
+  }
+  to {
+    box-shadow: 1.5px 1.5px 0 var(--sz-ink), 0 0 0 5px rgba(245, 187, 147, 0);
+  }
+}
+:root[data-motion='off'][data-skin='shouzhang'] .butler-orb--recording {
+  animation: none;
+}
+
+/* ── 按钮 → 面板的连接(k1 / k3):k1 那根绳 / k3 那对 V 股,换成一截竖着的和纸胶带,
+   下端压在卡片上缘;孔、绳结、线尾、顶上那颗钉子全藏。v3(藤)不动。
+   ⚠️ 胶带上下两截是两个元素:上截 `.bhang__line` 在 fixed 层(从按钮底一直到卡片上缘下 5.4px,
+      高度基座从 --bh-gap 推),下截借 `.bhang-rig__knot` —— 它是卡片的子节点,开合动画时跟着卡
+      一起动,两截在接缝处叠 3px,动起来不会裂开一条缝。
+   ⚠️ 三截胶带(这里两截 + 下面标题栏按钮上补的那截)都往右挪 `--sz-tape-dx`:悬挂点 `--bh-x` 是按钮中线,头像 svg 也居中,可线圈本的**桃色主体**在 viewBox 32 里是
+      x 7.5–29.5,左边让给了线圈 —— 主体中线在 18.5/32,比 svg 中线偏右 2.5/32 × 18px = 1.4px,胶带对着
+      按钮中线就读成「偏左」。挪胶带不挪头像:头像挪的话开面板那一下会跳,一直挪的话收着时整幅画不居中。
+      用独立的 `translate` 属性,不碰这几个元素各自的 `transform: translateX(-50%)`。
+      18px 是标题栏那颗头像的尺寸(App.tsx `<Avatar size={18}>`),改它要跟着改这里。
+      取 1.5 不取算出来的 1.40625:小数位移让胶带左右两条边各糊成一列半透明像素,
+      1.5 在 DPR 2 上是整 3 个设备像素,边是锐的,只差 0.09px。 ── */
+:root[data-skin='shouzhang'] {
+  --sz-tape-dx: 1.5px;
+}
+:root[data-skin='shouzhang']:is([data-hanger='k1'], [data-hanger='k3']) .bhang__line {
+  display: block;
+  width: 12px;
+  border-radius: 0;
+  background: var(--sz-tape-peach);
+  translate: var(--sz-tape-dx) 0;
+}
+:root[data-skin='shouzhang'] .bhang__v,
+:root[data-skin='shouzhang'] .bhang__stud,
+:root[data-skin='shouzhang'] .bhang-rig__hole,
+:root[data-skin='shouzhang'] .bhang-rig__tail,
+:root[data-skin='shouzhang'] .bhang-rig__knot--r {
+  display: none;
+}
+:root[data-skin='shouzhang']:is([data-hanger='k1'], [data-hanger='k3']) .bhang-rig__knot {
+  left: 0;
+  top: 2px;
+  width: 12px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--sz-tape-peach);
+  box-shadow: none;
+  translate: var(--sz-tape-dx) 0;
+  /* 撕口:下缘锯齿 */
+  clip-path: polygon(0 0, 100% 0, 100% 84%, 83% 100%, 67% 84%, 50% 100%, 33% 84%, 17% 100%, 0 84%);
+}
+/* 胶带最上面那一截:从头像**背后**伸到按钮底边。
+   上截 `.bhang__line` 在秘书 view 里,起点是 `--bh-top` = **按钮框**底边;可按钮 26px 高、头像只有 18px,
+   本子墨迹底边离按钮底还有 5.3px(实测),胶带就悬在半空。
+   ⚠️ 这一截只能画在主窗口:view 的出血顶只比按钮底多 4.5px(shared/butler-bleed.ts 的 STUD_MARGIN),
+      够不着本子;而把出血再往上加,吃点击的死区就横跨整排标题栏按钮的下沿(view 有卡那么宽)。
+   ⚠️ `isolation` + `z-index: -1` 才能把它压到头像**下面**又不掉到标题栏背景后面;不能反过来给头像
+      抬 z-index —— 右上角的数字角标和头像有 7×9px 的重叠,头像一抬就把角标盖住。
+   ⚠️ top = 按钮中线 + 6px:头像竖直居中,本子墨迹底在头像中线下 8.16px(viewBox 32 里的 30.5 / 18px),
+      往回缩 2px 藏进本子底下(top/bottom 量的是 padding box,中线和头像中线重合,--bw 两头抵消)。
+   ⚠️ bottom 要越过**border-box** 底边 1px:view 的 y = 按钮底 − 4.5 被 Electron 取整,view 那截的顶
+      因此落在按钮底 ±0.5px 里(xvfb 实测 +0.5);只到 padding box 底(差一个 --bw)就露一道缝。
+   显隐跟 `data-butler-state` 走,退场和藤冠一样只淡出(view 那截缩回顶端,这截贴着标题栏不动)。 */
+:root[data-skin='shouzhang']:is([data-hanger='k1'], [data-hanger='k3']) .titlebar__butler-btn {
+  isolation: isolate;
+}
+:root[data-skin='shouzhang']:is([data-hanger='k1'], [data-hanger='k3']):is([data-butler-state='open'], [data-butler-state='leaving'])
+  .titlebar__butler-btn::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 6px);
+  bottom: calc(-1px - var(--bw));
+  width: 12px;
+  transform: translateX(-50%);
+  translate: var(--sz-tape-dx) 0;
+  z-index: -1;
+  background: var(--sz-tape-peach);
+  pointer-events: none;
+}
+:root[data-skin='shouzhang']:is([data-hanger='k1'], [data-hanger='k3'])[data-hanger-anim][data-butler-state='leaving']
+  .titlebar__butler-btn::after {
+  animation: bh-leave-fade var(--butler-leave-dur) var(--butler-leave-ease) forwards;
+}
+/* 胶带接到头像上以后,「开着」那圈 outline(styles.css `.titlebar__butler-btn.is-active .titlebar__butler-face`)
+   的下边正好横切胶带,读成一道框压在胶带上。胶带本身只在开着时出现,
+   就是「开着」的信号 —— 和 v3 青藤去掉这圈是同一条理由(styles.css `data-hanger='v3'` 那条)。 */
+:root[data-skin='shouzhang']:is([data-hanger='k1'], [data-hanger='k3']) .titlebar__butler-btn.is-active .titlebar__butler-face {
+  outline: none;
+}
+
+/* ═══ 其余部位 ═════════════════════════════════════════════════════════════
+   方框勾、浮层墨线 + 硬投影、三颗粉彩跳点、彩色索引贴、卡片角胶带。 */
+
+/* ── 勾选框:圆 → 奶白方框 + 墨线,勾是墨色 ──────────────────────────────
+   SVG 里的 <circle> 改不成方,方块由按钮
+   自己画,圈整个藏掉,只留那枚勾。尺寸留 16(秘书「今天」那一行按 16 对的基线)。
+   墨线用 inset box-shadow 不用 border:border 会把 16px 的内容盒压成 13.5,那枚 16px 的 svg
+   就得溢出居中;shadow 不占盒子,勾的位置和别的皮一模一样。
+   特异性 (0,3,0),压得过 `.butler-drawer .taskcheck`(0,2,0)那组恒浅的写死值。
+   做完 = 薄荷底 + 墨勾:只靠一枚勾区分"做完"在 16px 里太弱,手账里勾完的格子本来就会涂一笔。 */
+:root[data-skin='shouzhang'] .taskcheck {
+  --tc-hi: var(--sz-ink);
+  --tc-ok: var(--sz-ink);
+  background: var(--sz-card);
+  border-radius: 3.5px;
+  box-shadow: inset 0 0 0 1.25px var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .taskcheck:hover {
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] .taskcheck.is-done {
+  background: var(--sz-mint);
+}
+:root[data-skin='shouzhang'] .taskcheck__ring {
+  display: none;
+}
+
+/* ── 3-2a 菜单类浮层:墨线 + 3px 硬投影(和秘书抽屉同一种"贴在纸上"的影子)──────────
+   只换边色和影子,**不碰 background**:darwin 下的毛玻璃规则会改写这几处的 --panel-alt
+   (skin-popover-opacity-probe 守着),这支皮的 darwin 段已经把 frost token 钉成实底了。
+   悬停提示(.tabtip / .tp-whytip)不在这组:它们是一闪而过的,给硬影子会比菜单还抢。 */
+:root[data-skin='shouzhang'] :is(
+    .picker__menu, .mention__menu, .rewind__menu, .gitbranches, .gitmenu, .gitmore, .jumpmenu,
+    .tv-pop, .wp-pop, .turnhud__pop, .sessfiles__pop, .ctxpop, .bgpop, .runpop__menu,
+    .scratch__toolsmenu, .remotepop, .engpop
+  ) {
+  border-color: var(--sz-ink);
+  box-shadow: 3px 3px 0 var(--sz-ink);
+}
+/* 待办页快记(tasks-sched.css)那张没有 border,外框是 box-shadow 画的环 —— 环换墨色,
+   硬投影带 1px spread 才和别的浮层"线外 3px"对齐。 */
+:root[data-skin='shouzhang'] .tp-qc {
+  box-shadow: 0 0 0 1px var(--sz-ink), 3px 3px 0 1px var(--sz-ink);
+}
+
+/* ── 量表:底栏「记忆」条 + 顶栏额度条 =「打卡格」 ──────────────────────────────
+   两根条子说的是同一类"还剩多少",当一组改。
+     · 轨道:1px 墨线 + 奶白底 + 圆角 2(方一点,像格子纸);高 +2 让出墨线,里面能填的高度不变
+       (全局 border-box:5 → 7、下拉里那根 6 → 8)。
+     · 格线:6px 一格(5 空 + 1 线),画在轨道的 ::after —— **压在填充上面**,填充本身仍是连续宽度,
+       45% 就是第 4 格亮一小半,不取整(取整会把 12% 抹成 0 格,低报比没有更坏)。
+       底栏那根内宽 42 = 正好 7 格;下拉里那根宽度跟着浮层走,条宽向下取整到整格(见 .usage__bar 那条),
+       代价是右端最多比百分比数字短 5px(不收整格的话最后一格会露半格)。
+     · 填充三档:薄荷 → 黄油 → 玫瑰;额度条正常档桃色(陶土强调色那一支的浅档)、红档玫瑰,
+       红档区分主要靠百分比字色 --err(基座已有,不动)。
+     · 整理记忆那根 `.statusbar__bar` 同一套格子:基座就是让它和「记忆」条
+       同尺寸同圆角、只换色(见 styles.css .statusbar__bar 注),填充走桃色 —— 和额度条一样是
+       强调色那一支,表示"在做事"而不是健康度。宽 44 = 内宽 42 = 7 格,同 .ctxgauge__bar。
+   ⚠️ 只写 background、不写 color:查对比度的脚本按选择器文本合并同名规则,掺一条 color 会和基座的 background 并成一个假红。 */
+:root[data-skin='shouzhang'] .ctxgauge__bar,
+:root[data-skin='shouzhang'] .statusbar__bar,
+:root[data-skin='shouzhang'] .usage__pill-bar,
+:root[data-skin='shouzhang'] .usage__bar {
+  position: relative;
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: 2px;
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .ctxgauge__bar,
+:root[data-skin='shouzhang'] .statusbar__bar,
+:root[data-skin='shouzhang'] .usage__pill-bar {
+  height: 7px;
+}
+:root[data-skin='shouzhang'] .usage__bar {
+  height: 8px;
+  /* 内宽取成 6n−1:最后一格的 5px 空白直接贴右边框(格线由边框代劳),不露半格。
+     border-box 下宽 = 内宽 + 左右两道 1px 边(这支皮 --bw 是 1px),所以是 round(100% − 1px) + 1px。 */
+  width: calc(round(down, 100% - 1px, 6px) + 1px);
+}
+:root[data-skin='shouzhang'] .ctxgauge__bar::after,
+:root[data-skin='shouzhang'] .statusbar__bar::after,
+:root[data-skin='shouzhang'] .usage__pill-bar::after,
+:root[data-skin='shouzhang'] .usage__bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(90deg, transparent 0 5px, rgba(42, 33, 29, 0.45) 5px 6px);
+}
+:root[data-skin='shouzhang'] .ctxgauge__fill,
+:root[data-skin='shouzhang'] .statusbar__fill,
+:root[data-skin='shouzhang'] .usage__pill-fill,
+:root[data-skin='shouzhang'] .usage__fill {
+  border-radius: 0;
+}
+:root[data-skin='shouzhang'] .ctxgauge__fill {
+  background: var(--sz-mint-d);
+}
+:root[data-skin='shouzhang'] .ctxgauge--mid .ctxgauge__fill {
+  background: var(--sz-butter-d);
+}
+:root[data-skin='shouzhang'] .ctxgauge--high .ctxgauge__fill {
+  background: var(--sz-rose-d);
+}
+:root[data-skin='shouzhang'] .statusbar__fill,
+:root[data-skin='shouzhang'] .usage__pill-fill,
+:root[data-skin='shouzhang'] .usage__fill {
+  background: var(--sz-peach-d);
+}
+:root[data-skin='shouzhang'] .usage__pill-fill.is-high,
+:root[data-skin='shouzhang'] .usage__fill.is-high {
+  background: var(--sz-rose-d);
+}
+/* 额度 pill 本身是个按钮("物件"),外框换墨线;悬停仍走基座的 --accent 边 */
+:root[data-skin='shouzhang'] .usage__pill:not(.usage__pill--ph) {
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .usage__pill:not(.usage__pill--ph):hover {
+  border-color: var(--accent);
+}
+
+/* ═══ 零散部位(一) ═══════════════ */
+
+/* 提问气泡:基座给它抬了一层紫调模糊影(0 2px 8px rgba(30,27,75,.12)),在这支皮里是唯一一处
+   带模糊的影子,桃色气泡底下浮着一圈灰紫。墨线已经把它从纸上切出来了,影子直接摘。
+   z-index 那条(给 ↩ 菜单让层)不碰。 */
+:root[data-skin='shouzhang'] .chat__section > .msg--user {
+  box-shadow: none;
+}
+
+/* 输入框下面那一排(+ / 订阅 / 权限档 / 插件 / 右侧几颗 / 麦克风):基座是淡线 + 灰悬停,
+   在墨线输入框底下读成一排没画完的格子。换墨线,悬停同 .btn--ghost(桃色)。
+   ⚠️ 只换 border-color,不写 border 简写:`.ctxpick` 靠 border-style:dashed 区分"上下文挑选器"。
+   ⚠️ 本条 (0,3,0) 压得过基座 (0,2,0) 的状态色,所以三种状态都要显式让开:
+      · `.is-unset`(还没配模型,--err 45% 的红边)—— :not() 让开,基座那条照常生效;
+      · `.composer__mic.is-recording`(--danger 实心)同理;
+      · `.is-on`(侧聊开着)下面单独给"底色 + 墨字 + 字重"(规矩③,不只改字色)。 */
+:root[data-skin='shouzhang'] .picker__btn:not(.is-unset),
+:root[data-skin='shouzhang'] .composer__mic:not(.is-recording) {
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .picker__btn:hover,
+:root[data-skin='shouzhang'] .composer__mic:not(.is-recording):not(:disabled):hover {
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] .picker__btn.is-on {
+  color: var(--sz-ink);
+  background: var(--sz-peach);
+  font-weight: 600;
+}
+
+/* 标题栏未读角标:基座底色写死 #e5484d(不读皮 token),压在奶白标题栏上是一颗刺眼的正红。
+   换玫瑰贴纸 + 墨字 + 墨圈;墨圈用 box-shadow 不用 border —— 盒子 15px、line-height 15px,
+   加 border 数字就掉下去 1px。
+   「需要你关注」那档(--attention)基座靠 (0,1,0) 的 var(--err) 压红;本条 (0,3,0) 会把它也
+   刷成玫瑰,所以下面单独写回:深红底 + 白字(#fff / #b0413a ≈ 5.6:1),仍比普通那档重一级。 */
+:root[data-skin='shouzhang'] .titlebar__badge-dot {
+  color: var(--sz-ink);
+  background: var(--sz-rose-d);
+  box-shadow: 0 0 0 var(--bw) var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .titlebar__badge-dot.titlebar__badge-dot--attention {
+  color: var(--on-accent);
+  background: var(--err);
+}
+
+/* 项目标签当前项:基座是"陶土字 + 14% 陶土底",淡得像悬停。换成和分段控件同一套:
+   桃色底 + 墨线 + 墨字 + 字重。墨线走 inset shadow 不走 border(会改盒宽,标签条整排挪)。
+   ⚠️ 拖拽排序的落点线(.is-drop-before/after)也是 inset shadow,而本条特异性更高 ——
+      :not() 让开,否则拖到当前项两侧时落点线不见。 */
+:root[data-skin='shouzhang'] .ptabs__tab.is-active {
+  color: var(--sz-ink);
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] .ptabs__tab.is-active:not(.is-drop-before):not(.is-drop-after) {
+  box-shadow: inset 0 0 0 var(--bw) var(--sz-ink);
+}
+
+/* 项目标签状态点的「跑着」档:基座取 var(--accent),这套皮的 accent 是焦橙 #b5602e,
+   和「等你回答」的琥珀 --warn #9a6a00 只差 ΔE76 ≈ 23(色相 54° vs 78°),两档又同频脉冲
+   —— 最要紧的 attention 认不出来。别的皮 accent 全在冷色(紫/蓝/青),busy 与 attention
+   一冷一暖;这里写回基座默认皮那支紫,与默认皮同色(ΔE ≈ 124)。attention / dev 本就和
+   各皮同义(琥珀 / 绿),不动;也不套粉彩 + 墨圈 —— 这颗点的颜色是语义,不是装饰。 */
+:root[data-skin='shouzhang'] .ptabs__dot--busy {
+  background: #6247c9;
+}
+
+/* --warn-soft 唯一一处当**底色**的用法(引擎浮层里的告警小签):--warn-soft 改成描边档之后
+   压 --warn 字只剩 ~1.9:1。换成和 .msg--notice-warn 同一张黄油贴纸 + 墨字(≈ 14:1)。
+   color 和 background 写在同一条里,对比度探针按选择器合并时拿到的是完整一对。 */
+:root[data-skin='shouzhang'] .engpop__chip--warn {
+  color: var(--sz-ink);
+  background: var(--sz-butter);
+}
+
+/* ═══ 盘点补漏·第二组 ═══════════════════════════════════════════════════════ */
+
+/* ── 主按钮一族:陶土实心 + 白字 → 桃色贴纸 + 墨字 + 墨线(同 .btn / 发送那颗) ──────────
+   基座 把「实底 + --on-accent」统一指到 --accent-strong(styles.css :root 那段长注),
+   这支皮的 --accent-strong 是陶土 —— 陶土留给字色/链接,实底一律换桃色贴纸(规矩④)。
+   按"自己有没有边框"分两拨上墨线,**不改盒子尺寸**:
+     · 自带 1px 边框的 → 只换 border-color;
+     · border:0 的 → inset 1px 墨环(加 border 会让按钮长 2px,一排里高低不齐)。
+   ⚠️ color 和 background 一律写在同一条里(contrast 探针按选择器文本合并规则)。
+   ::highlight(⌘F / swoop 的当前那处)不在这组 —— 那是文字高亮不是物件,见下面「对比度收尾」。 */
+:root[data-skin='shouzhang'] .settings__btn--primary,
+:root[data-skin='shouzhang'] .heal__btn,
+:root[data-skin='shouzhang'] .gitseq__act--go,
+:root[data-skin='shouzhang'] .qwiz__tab.is-active,
+:root[data-skin='shouzhang'] .tv-new,
+:root[data-skin='shouzhang'] .wp-btn.is-go,
+:root[data-skin='shouzhang'] .errbox__actions .btn--primary,
+:root[data-skin='shouzhang'] .kbd--on {
+  color: var(--sz-ink);
+  background: var(--sz-peach-d);
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .gitcommit__btn,
+:root[data-skin='shouzhang'] .gitcommit__more,
+:root[data-skin='shouzhang'] .runpop__add-ok,
+:root[data-skin='shouzhang'] .tc-btn.is-primary,
+:root[data-skin='shouzhang'] .tc-act.is-primary,
+:root[data-skin='shouzhang'] .tp-btn--pri,
+:root[data-skin='shouzhang'] .diffrow__plus,
+:root[data-skin='shouzhang'] .rvplan__plus,
+:root[data-skin='shouzhang'] .avy__tag,
+:root[data-skin='shouzhang'] .terminal__copybadge,
+:root[data-skin='shouzhang'] .wp-cal__d.is-on {
+  color: var(--sz-ink);
+  background: var(--sz-peach-d);
+  box-shadow: inset 0 0 0 var(--bw) var(--sz-ink);
+}
+/* 悬停:同 .btn:hover(桃色压 20% 墨)。基座各自的 hover 都是 (0,2,0)~(0,4,0),本组 (0,5,0) 起,
+   压得住;:not(:disabled) 跟基座一致,禁用态不变色。 */
+:root[data-skin='shouzhang'] .settings__btn--primary:hover:not(:disabled),
+:root[data-skin='shouzhang'] .heal__btn:hover:not(:disabled),
+:root[data-skin='shouzhang'] .gitseq__act--go:hover:not(:disabled),
+:root[data-skin='shouzhang'] .tv-new:hover:not(:disabled),
+:root[data-skin='shouzhang'] .wp-btn.is-go:hover:not(:disabled),
+:root[data-skin='shouzhang'] .errbox__actions .btn--primary:hover:not(:disabled),
+:root[data-skin='shouzhang'] .gitcommit__btn:hover:not(:disabled),
+:root[data-skin='shouzhang'] .gitcommit__more:hover:not(:disabled),
+:root[data-skin='shouzhang'] .runpop__add-ok:hover:not(:disabled),
+:root[data-skin='shouzhang'] .tc-btn.is-primary:hover:not(:disabled),
+:root[data-skin='shouzhang'] .tc-act.is-primary:hover:not(:disabled),
+:root[data-skin='shouzhang'] .tp-btn--pri:hover:not(:disabled),
+:root[data-skin='shouzhang'] .diffrow__plus:hover:not(:disabled),
+:root[data-skin='shouzhang'] .rvplan__plus:hover:not(:disabled) {
+  color: var(--sz-ink);
+  background: color-mix(in srgb, var(--sz-peach-d) 80%, var(--sz-ink));
+  border-color: var(--sz-ink);
+}
+/* 只在悬停时才上实底的那两颗(检查点「回到这里」、推送二次确认):同一身贴纸 */
+:root[data-skin='shouzhang'] .msg__ckpt-btn:hover:not(:disabled),
+:root[data-skin='shouzhang'] .gitpanel__syncbtn.is-confirm,
+:root[data-skin='shouzhang'] .gitpanel__syncbtn.is-confirm:hover:not(:disabled) {
+  color: var(--sz-ink);
+  background: var(--sz-peach-d);
+}
+:root[data-skin='shouzhang'] .msg__ckpt-btn {
+  border-color: var(--sz-ink);
+}
+/* avy 跳转标签浮在正文上,基座给的是 --elev-2 模糊影;上面那条墨环把它整个盖掉了,
+   补一道和语音键同尺寸的硬投影,不然标签贴在字上分不出层。 */
+:root[data-skin='shouzhang'] .avy__tag {
+  box-shadow: inset 0 0 0 var(--bw) var(--sz-ink), 1.5px 1.5px 0 var(--sz-ink);
+}
+/* 提问向导(AskUserQuestion)那排步骤 tab 的当前项:贴纸 + 字重(规矩③) */
+:root[data-skin='shouzhang'] .qwiz__tab.is-active {
+  font-weight: 600;
+}
+/* 提交分裂按钮:两颗各带墨环,中缝会是两道墨线 + 一道纸色缝。▾ 那颗的左墨环摘掉、
+   缝(它的 border-left)涂成桃色 —— 中缝回到一道墨线,和基座"一道分界线"的意图一致。 */
+:root[data-skin='shouzhang'] .gitcommit__row .gitcommit__more {
+  border-left-color: var(--sz-peach-d);
+  box-shadow: inset -1px 0 0 var(--sz-ink), inset 0 1px 0 var(--sz-ink), inset 0 -1px 0 var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .gitcommit__row .gitcommit__more:hover {
+  border-left-color: color-mix(in srgb, var(--sz-peach-d) 80%, var(--sz-ink));
+}
+/* 联网三颗的外框是"物件"(一个分段控件),换墨线;中缝仍是淡线(规矩②) */
+:root[data-skin='shouzhang'] .gitpanel__syncgroup {
+  border-color: var(--sz-ink);
+}
+/* 月历选中日的「有安排」小点:基座在实底上写死 #fff,桃色上白点看不见 */
+:root[data-skin='shouzhang'] .wp-cal__d.is-on.has-dot::after {
+  background: var(--sz-ink);
+}
+/* ── 浮起来的卡:模糊影 → 墨线 + 硬投影(同 3-2a 菜单那一族) ──────────────────────────
+   基座给的是 --elev-2 / --elev-3(这支皮里仍是暖灰模糊影,token 没改 —— 悬停贴士也吃它,
+   贴士按 3-2a 的决定不上硬影,所以逐个点名,不动 token)。
+     · 大卡(设置面板、权限卡、文件悬停预览):3px,和菜单同档;
+     · 会话区里浮着的三颗胶囊(turnhud 导航条、跳到最新、本轮文件):2px —— 它们常驻在正文
+       上方,3px 的墨块太重,会比正文还抢。
+   ⚠️ 权限卡的红线项(.perm-card--danger)基座用 --err 描边,本条特异性更高,:not() 让开。
+   ⚠️ darwin 下 .filepeek 的 border-color 被毛玻璃那条 (0,3,0) 改成 frost 色;本条同特异性、
+      皮肤 CSS 后加载,赢。 */
+:root[data-skin='shouzhang'] :is(.settings, .perm-card:not(.perm-card--danger), .filepeek) {
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] :is(.settings, .perm-card, .filepeek),
+:root[data-skin='shouzhang'] .perm-inline .perm-card {
+  box-shadow: 3px 3px 0 var(--sz-ink);
+}
+:root[data-skin='shouzhang'] :is(.turnhud, .jumplatest, .sessfiles) {
+  border-color: var(--sz-ink);
+  box-shadow: 2px 2px 0 var(--sz-ink);
+}
+
+/* ── 设置页控件:输入框 / 普通按钮 / 强调描边按钮 / 导航当前项 / 快捷键键帽 ────────────────
+   输入框、按钮、键帽是"可以动手的物件" → 墨线,底换奶白;聚焦同主输入框(墨线 + 桃色晕)。
+   秘书抽屉里那份 .settings__input 早有自己的一条(「秘书」段),这里是其余所有处。
+   悬停:普通按钮基座是"陶土边 + 陶土字",边改成墨之后只剩字色在变 → 换成 .btn--ghost 那套桃色底。 */
+:root[data-skin='shouzhang'] .settings__input,
+:root[data-skin='shouzhang'] .settings__btn:not(.settings__btn--danger),
+:root[data-skin='shouzhang'] .kb__keys {
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .settings__input,
+:root[data-skin='shouzhang'] .kb__keys {
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .settings__input:focus {
+  border-color: var(--sz-ink);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sz-peach-d) 45%, transparent);
+}
+:root[data-skin='shouzhang'] .settings__btn:not(.settings__btn--primary):not(.settings__btn--danger) {
+  color: var(--text);
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .settings__btn:not(.settings__btn--primary):not(.settings__btn--danger):hover:not(:disabled),
+:root[data-skin='shouzhang'] .kb__keys:hover {
+  color: var(--text);
+  background: var(--sz-peach);
+  border-color: var(--sz-ink);
+}
+/* 强调描边那颗(「新增」一类):基座是陶土字 + 陶土 55% 边。边换墨后它和普通按钮只差字色 ——
+   字色就是它和普通那颗的全部区别,刻意保留陶土字(对纸 5.4:1)。 */
+:root[data-skin='shouzhang'] .settings__btn.settings__btn--accent:not(:hover):not(:disabled) {
+  color: var(--accent);
+}
+/* 左侧导航当前项:同侧栏当前会话(淡紫底 + 字重;侧栏/导航是"面板",不加墨线)。 */
+:root[data-skin='shouzhang'] .settings__navitem.is-active {
+  color: var(--text);
+  background: var(--sz-lav);
+}
+
+/* 原生勾选框:同 3-1a 的方框勾(奶白方块 + 墨环;勾上 = 薄荷底 + 墨勾)。
+   设置页 / 秘书规则 / 提问向导 / 日志「跟随」等十几处都是不带类名的 <input type=checkbox>,
+   只能按元素选。尺寸钉 13px = Chromium 默认,margin 不碰 —— 各处基座给的 margin-top 微调
+   (.mcp__flag 2px、.secret-card__remember 3px…)都是按默认 13px 对的行,一个像素都不挪。
+   单选框 / 滑条不重画:吃根上的 accent-color(陶土),和基座各处显式写的 accent-color 一致。 */
+:root[data-skin='shouzhang'] {
+  accent-color: var(--accent);
+}
+:root[data-skin='shouzhang'] input[type='checkbox'] {
+  -webkit-appearance: none;
+  appearance: none;
+  box-sizing: border-box;
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  vertical-align: -2px;
+  background: var(--sz-card) no-repeat center / 11px 11px;
+  border: 0;
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1.25px var(--sz-ink);
+  cursor: pointer;
+}
+:root[data-skin='shouzhang'] input[type='checkbox']:hover:not(:disabled) {
+  background-color: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] input[type='checkbox']:checked {
+  background-color: var(--sz-mint);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.3l2.3 2.3 4.6-5' fill='none' stroke='%232a211d' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'] input[type='checkbox']:indeterminate {
+  background-color: var(--sz-mint);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' stroke='%232a211d' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'] input[type='checkbox']:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:root[data-skin='shouzhang'] input[type='checkbox']:focus-visible {
+  outline: 2px solid var(--accent-ring);
+  outline-offset: 1px;
+}
+
+/* ── seg-track 另外三处:同 .segmented(桃色滑块 + 墨环 + 墨字 + 字重) ──────────────
+   待办顶栏两组(.tv-view 视图开关 / .tv-seg 时间段)、文件树头的「文件 / 搜索」。
+   滑块都是基座 `.seg-track::before` 画的,只拧 --seg-bg / --seg-shadow 两个旋钮。
+   轨道外框也是"物件"的边 → 墨线;tv-view 基座那道 inset 补边在 --bw 1px 下本来就是 0,不碰。
+   .tv-view 基座让选中项用强调色淡染 + 强调字,好和右边那组分层级 —— 这里两组都是桃色,
+   层级改由 tv-view 多一枚图标 + 轨道透明(基座已有)来区分,不再靠颜色。 */
+:root[data-skin='shouzhang'] :is(.tv-seg, .tv-view, .editor__treemode) {
+  border-color: var(--sz-ink);
+  --seg-bg: var(--sz-peach);
+  --seg-shadow: 0 0 0 var(--bw) var(--sz-ink);
+}
+/* 字重:tv 两组基座就是 600;文件树那组不加 —— 选中项变粗会改按钮宽度,滑块按旧宽度量过一次就
+   对不齐了(底色 + 墨环已经够规矩③)。 */
+:root[data-skin='shouzhang'] .tv-seg button.is-on,
+:root[data-skin='shouzhang'] .tv-view button[aria-checked='true'],
+:root[data-skin='shouzhang'] .editor__treemode .editor__treemode-btn.is-active {
+  color: var(--sz-ink);
+}
+
+/* 数字角标(跳到最新 / 待办浮钮):同标题栏角标那颗 —— 玫瑰贴纸 + 墨字 + 墨圈。
+   .jumplatest__badge 自带 2px 纸色描边(content-box),墨圈画在描边外沿,纸色缝刚好把它
+   从按钮上切开。 */
+:root[data-skin='shouzhang'] .jumplatest__badge,
+:root[data-skin='shouzhang'] .tp-fab__dot {
+  color: var(--sz-ink);
+  background: var(--sz-rose-d);
+  box-shadow: 0 0 0 var(--bw) var(--sz-ink);
+}
+
+/* ── 3-3b 忙态:转圈 → 三颗粉彩点轮流跳 ──────────────────────────────────────────
+   四个消费者(.tab__loader 9~11 / .toolitem__spin 10 / .statusbar__spin 11 / .projbar__spin 9)
+   都挂 .spin--ring,一处覆盖全换。高跟着各自的 --spin-size 走,宽统一 16px(三颗 5px + 两道
+   0.5px 缝)—— 比圆环宽 5~7px,这几处都是行内 flex,横向挤得下。
+   画法:同一个元素三层 radial-gradient,每层一颗点;跳 = 只动 background-position 的 y,
+   所以不需要子元素、不改 JSX。点心粉彩深档 + 一圈墨,浅底上靠那圈墨读得出来。
+   ⚠️ 没走 --dur-* token,刻意的:data-motion='off' 把那组压成 0,而"正在进行"的指示不能停
+      (同 styles.css `selena-spin` 那段长注)。系统"减弱动态效果"那张全局网会把它停在 100%
+      那一帧 = 三颗点都落地,仍看得见。
+   后台档(.tab__loader--bg)照旧靠基座的 --spin-dur: 2.4s + opacity .6 区分 —— 区别在运动。
+   ⚠️ translate:点歇在盒子**底边**(y=100%,上面留出跳的空间),而四个消费者都是 flex 居中
+      整个盒子 —— 不挪的话点比旁边文字中线低,状态栏那枚 11px 歇着时低 3px。对齐目标是**跳动行程的中点**(最高点与最低点的均值),不是歇着那一帧:点心歇在 H−2.5、跳到 H−5.5,中点 H−4;盒子中线 H/2;
+      所以整盒上提 (H−8)/2:11px → 1.5px,10px → 1px,9px → 0.5px。
+      transform 类属性不占布局、也不被 background 裁。改跳高(shouzhang-hop 里的 3px)要连这里的 8 一起改
+      (8 = 点径 5 + 跳高 3)。
+   ⚠️ flex-shrink: 0 + 标签槽加宽:标签那枚住在 `.tab__fav`(基座写死 14×14)里,它是空元素、
+      min-width:auto 算出来是 0,默认 flex-shrink 1 就把 16px 压成 14px —— 第三颗点(x 11~16)
+      右边 2px 被裁,三个点显示不全。只加 shrink 0 会溢出槽位 1px/侧
+      压进 gap,所以槽位在装三点时跟着放到 16px;装黄点那档不变。项目条那枚同理防一手:
+      按钮有 max-width,标题长了 spinner 也会被按比例挤。 */
+:root[data-skin='shouzhang'] .spin--ring {
+  flex-shrink: 0;
+  width: 16px;
+  height: var(--spin-size, 11px);
+  translate: 0 calc((8px - var(--spin-size, 11px)) / 2);
+  border: 0;
+  border-radius: 0;
+  background:
+    radial-gradient(circle closest-side, var(--sz-peach-d) 60%, var(--sz-ink) 66% 90%, transparent 100%) 0 100% / 5px 5px no-repeat,
+    radial-gradient(circle closest-side, var(--sz-lav-d) 60%, var(--sz-ink) 66% 90%, transparent 100%) 5.5px 100% / 5px 5px no-repeat,
+    radial-gradient(circle closest-side, var(--sz-mint-d) 60%, var(--sz-ink) 66% 90%, transparent 100%) 11px 100% / 5px 5px no-repeat;
+  animation: shouzhang-hop var(--spin-dur, 1.1s) linear infinite;
+}
+:root[data-skin='shouzhang'] .tab__fav:has(> .spin--ring) {
+  width: 16px;
+}
+/* 三段错拍的三角形起落:每颗 24% 时长(12% 升 3px、12% 落),起跳间隔 17%,58% 之后全体落地
+   歇一拍。关键帧落在任一颗的拐点上,中间那颗的值是按线性插好的(1.75 = 3 × 7/12)。 */
+@keyframes shouzhang-hop {
+  0% { background-position: 0 100%, 5.5px 100%, 11px 100%; }
+  12% { background-position: 0 calc(100% - 3px), 5.5px 100%, 11px 100%; }
+  17% { background-position: 0 calc(100% - 1.75px), 5.5px 100%, 11px 100%; }
+  24% { background-position: 0 100%, 5.5px calc(100% - 1.75px), 11px 100%; }
+  29% { background-position: 0 100%, 5.5px calc(100% - 3px), 11px 100%; }
+  34% { background-position: 0 100%, 5.5px calc(100% - 1.75px), 11px 100%; }
+  41% { background-position: 0 100%, 5.5px 100%, 11px calc(100% - 1.75px); }
+  46% { background-position: 0 100%, 5.5px 100%, 11px calc(100% - 3px); }
+  58%,
+  100% { background-position: 0 100%, 5.5px 100%, 11px 100%; }
+}
+
+/* ── 3-4a 待办页分组标题:彩色索引贴 ────────────────────────────────────────────
+   .tv-sect-t 是 tasks.tsx 为这条专门包的一层(只包标题字,计数留在贴外 —— 一来贴上只写
+   "这是哪一页",二来 tasks-search.test 按 firstChild.nextSibling 读标题,不能把数字卷进去)。
+   颜色按时段语义:逾期 rose、上午 peach、下午 butter、晚上 lav、其余(已排期/随时/超出)mint,
+   「已完成」只给奶白 —— 它是收起来的旧账。 */
+:root[data-skin='shouzhang'] .tv-sect-t {
+  padding: 1px 10px 1px 8px;
+  color: var(--sz-ink);
+  background: var(--sz-mint);
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: 4px 999px 999px 4px;
+}
+:root[data-skin='shouzhang'] .tv-sect--warn .tv-sect-t { background: var(--sz-rose); }
+:root[data-skin='shouzhang'] .tv-sect--sunrise .tv-sect-t { background: var(--sz-peach); }
+:root[data-skin='shouzhang'] .tv-sect--sun .tv-sect-t { background: var(--sz-butter); }
+:root[data-skin='shouzhang'] .tv-sect--moon .tv-sect-t { background: var(--sz-lav); }
+:root[data-skin='shouzhang'] .tv-sect--done .tv-sect-t { background: var(--sz-card); }
+
+/* ── 3-6a 新会话页的推荐仓库卡:角上一截胶带 ─────────────────────────────────────
+   和顶栏标志、秘书便签同一种纹样;三张轮着换色和角度,像手贴的。资讯那一栏是无框的行,
+   不是卡,不贴。 */
+:root[data-skin='shouzhang'] .chat__reco-repo {
+  position: relative;
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .chat__reco-repo::before {
+  content: '';
+  position: absolute;
+  top: -6px;
+  left: 12px;
+  width: 42px;
+  height: 12px;
+  background: var(--sz-tape-peach);
+  transform: rotate(-4deg);
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'] .chat__reco-repo:nth-child(3n + 2)::before {
+  left: auto;
+  right: 14px;
+  background: var(--sz-tape-cyan);
+  transform: rotate(3deg);
+}
+:root[data-skin='shouzhang'] .chat__reco-repo:nth-child(3n)::before {
+  background: var(--sz-tape-lav);
+  transform: rotate(-2deg);
+}
+
+/* ═══ 时间线:头像 + 名字 + 气泡,左轨拿掉 ══════════════════════════
+   只动**主对话**那份时间线 ——
+   全段用 `.chat__section > … .chat__row` 限定,秘书抽屉也用 `.tl`(没有 .chat__row),不受影响。
+
+   几何(所有数从行的左缘量):
+     0–34    头像(回合首行才有,`::before`)
+     45      所有内容的左缘(= 头像 34 + 间隔 11)
+     58–67   状态点(7px + 1px 墨圈 = 9px)—— 工具卡里、思考胶囊里、通知行,
+             三处的点落在同一列
+     75      点后面那段字的左缘
+   名字在首行顶上 0–14,内容从 20 开始。
+
+   ⚠️ **只许用 padding / 绝对定位的伪元素,不许用 margin 改纵向尺寸**:虚拟化按行元素的
+      盒子量高,两行之间的距离按 CSS gap(CHAT_ROW_GAP = 8)算,外边距不在任何一边的账上,
+      滚动会跳。横向 margin 不影响高度,可以用。
+   ⚠️ 回合首行的判据是 `[data-turn-first]`(chat-views.tsx 按数据挂的),**不是** `:not(.tl + .tl)`
+      —— 开窗从一轮中间切进来时,兄弟选择器会把半截的第一行认成首行,这一行凭空多出 20px,
+      高度表跟着抖。
+   ⚠️ 状态点的每一档都必须在这里有一条(shouzhang-tl.test.ts 盯着):下面那条通用规则特指度
+      高于基座所有状态规则,漏写的状态会被吃成默认色,不报错。 */
+
+/* 行:左边让出头像那一列;轨线(两个伪元素)整个停用,下面首行把它们改作头像和名字。 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row {
+  padding-left: 45px;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row::before,
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row::after {
+  display: none;
+}
+
+/* 回合首行:头像 + 名字 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-turn-first] {
+  padding-top: 20px;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-turn-first]::before {
+  display: block;
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: 10px;
+  /* 月牙和品牌贴纸(brand.tsx SelenaMarkShouzhang)同一条 path。data URI 里读不到 CSS 变量,
+     色值是 --sz-card / --sz-ink 的字面量。 */
+  background: var(--sz-lav-d)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M11.22 5.5A7 7 0 1 0 17.78 14.25A5.5 5.5 0 0 1 11.22 5.5Z' fill='%23fffdf6' stroke='%232a211d' stroke-width='1.7' stroke-linejoin='round'/%3E%3C/svg%3E")
+    center / 72% no-repeat;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-turn-first]::after {
+  display: block;
+  content: 'Selena';
+  position: absolute;
+  left: 45px;
+  top: 2px;
+  bottom: auto;
+  width: auto;
+  height: auto;
+  background: none;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text);
+  pointer-events: none;
+}
+
+/* ── 状态点:通用底子(7px 不动,外面 1px 墨圈 ⇒ 看起来 9px)。默认落在 58–67 那一列,
+   后面的字从 75 起:margin-left 14 → 点在 59–66;margin-right -1 + 基座 gap 10 → 正文 75。
+   上沿照基座走 `--tl-text-mid`(字包在框里的那几类行,点对着框里第一行字,见 styles.css
+   「点对着框里的字」)。 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__node {
+  margin: calc(var(--tl-text-mid, calc(var(--fs-sm) * 0.75)) - 3.5px) -1px 0 14px;
+  background: var(--sz-card);
+  box-shadow: 0 0 0 1px var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--result.chat__row > .tl__body {
+  padding-left: 0;
+}
+
+/* ── 正文:点藏掉,正文本身成为气泡(奶白混 50% 淡紫 = --sz-her)。 */
+:root[data-skin='shouzhang'] .chat__section > .tl--text.chat__row > .tl__node {
+  display: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--text.chat__row .msg--assistant {
+  align-self: flex-start;
+  max-width: 100%;
+  background: var(--sz-her);
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: var(--r-lg);
+  padding: 9px 14px;
+}
+/* 复制钮挪到气泡右上角**外沿**,骑在墨线上(同「我」那侧气泡的回退徽标 .rewind 那种挂法),
+   基座给它在正文首行右上角浮的那块 22px 占位(.msg--assistant::before)撤掉。
+   ⚠️ 不能留着占位、只把钮收进内边距:气泡是 fit-content,Chromium 算收缩宽度时**不算**那块
+      浮动,于是短回答的最后一两个字被挤到第二行(「第 216 轮的回/答。」)。 */
+:root[data-skin='shouzhang'] .chat__section > .tl--text.chat__row .msg--assistant::before {
+  display: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--text.chat__row .msg__copy {
+  top: -11px;
+  right: -11px;
+  background: var(--sz-card);
+  border-color: var(--sz-ink);
+}
+
+/* ── 工具:连续的几行拼成一张墨线卡(透明底)。
+   点用负外边距收进卡里:margin-left 14 不变,margin-right -31(= -(14 + 7 + 基座 gap 10))
+   让卡从 45 起,卡的 padding-left 29 把字推到 75。
+   卡的上下边只在一串的头尾画;中间各行去掉那条边、内边距补 1px,所以每行的高度和点的
+   纵向位置(1 + 4 + 5.5 = 10.5)在头、中、尾三种位置上完全一样。行与行之间 8px 的 gap
+   由下一行 body 的 `::before` 画两条竖边接上。 */
+:root[data-skin='shouzhang'] .chat__section > .tl--tool.chat__row > .tl__node {
+  margin: 10.5px -31px 0 14px;
+  background: var(--sz-mint-d);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--tool.chat__row > .tl__body {
+  position: relative;
+  padding: 4px 12px 4px 29px;
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: var(--r-lg);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--tool.chat__row + .tl--tool.chat__row > .tl__body {
+  border-top-width: 0;
+  padding-top: 5px;
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--tool.chat__row:has(+ .tl--tool.chat__row) > .tl__body {
+  border-bottom-width: 0;
+  padding-bottom: 5px;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--tool.chat__row + .tl--tool.chat__row > .tl__body::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  top: -8px;
+  height: 8px;
+  border-left: var(--bw) solid var(--sz-ink);
+  border-right: var(--bw) solid var(--sz-ink);
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--tool.is-running.chat__row > .tl__node {
+  background: var(--sz-butter-d);
+  animation: tl-pulse 1.1s ease-in-out infinite;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--tool.is-err.chat__row > .tl__node {
+  background: var(--sz-rose-d);
+}
+
+/* ── 思考:一颗虚线胶囊,点收在胶囊里、和工具卡的点同一列。
+   有正文的那种(<details>)只把 summary 那一行做成胶囊,展开的正文照旧落在下面。
+   点的纵向:胶囊边 1 + 内边距 2 + (18 - 7) / 2 = 8.5。 */
+:root[data-skin='shouzhang'] .chat__section > .tl--thinking.chat__row > .tl__node {
+  margin: 8.5px -31px 0 14px;
+  background: var(--sz-lav-d);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--thinking.is-running.chat__row > .tl__node {
+  background: var(--sz-lav-d);
+  animation: tl-pulse 1.1s ease-in-out infinite;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--thinking.chat__row .msg__thinking-line,
+:root[data-skin='shouzhang'] .chat__section > .tl--thinking.chat__row .msg__thinking-summary {
+  width: fit-content;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 2px 12px 2px 29px;
+  border: var(--bw) dashed color-mix(in srgb, var(--sz-ink) 55%, transparent);
+  border-radius: var(--r-pill);
+}
+
+/* ── 结果 / 通知 / 元信息 / 分隔:裸行,点在 58–67、字从 75(通用底子那条)。
+   颜色对照基座的语义,换成这套皮的粉彩:做成 = 薄荷,失败 = 玫瑰,警告 = 桃,
+   跑着 = 黄油(带脉冲),元信息 = 黄油(静止),守卫 = 黄油 + 外晕,
+   进行中 = 空心 + 脉冲,分隔 = 空心 + 淡圈(这条轨上最轻)。 */
+:root[data-skin='shouzhang'] .chat__section > .tl--result.chat__row > .tl__node {
+  background: var(--sz-mint-d);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--result.is-err.chat__row > .tl__node {
+  background: var(--sz-rose-d);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--notice.chat__row > .tl__node {
+  background: color-mix(in srgb, var(--sz-ink) 22%, var(--sz-card));
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--notice.is-err.chat__row > .tl__node {
+  background: var(--sz-rose-d);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--notice.is-warn.chat__row > .tl__node {
+  background: var(--sz-peach-d);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--notice.is-progress.chat__row > .tl__node {
+  background: var(--sz-card);
+  box-shadow: 0 0 0 1px var(--sz-ink);
+  animation: tl-pulse calc(var(--dur-4) * 3) ease-in-out infinite;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--notice.is-guard.chat__row > .tl__node {
+  background: var(--sz-butter-d);
+  box-shadow: 0 0 0 1px var(--sz-ink), 0 0 0 3.5px color-mix(in srgb, var(--sz-butter-d) 60%, transparent);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--notice.is-err.is-guard.chat__row > .tl__node {
+  background: var(--sz-rose-d);
+  box-shadow: 0 0 0 1px var(--sz-ink), 0 0 0 3.5px color-mix(in srgb, var(--sz-rose-d) 60%, transparent);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--meta.chat__row > .tl__node {
+  background: var(--sz-butter-d);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--boundary.chat__row > .tl__node {
+  background: var(--sz-card);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sz-ink) 30%, transparent);
+}
+
+/* ── 后台回报的铃铛。点藏掉 —— 铃铛就是这一行的点;
+   标签从 45 起,和工具卡的左缘对齐。
+   叫醒她的那条是这一轮的首行:不往下让 20px 给名字,而是把「Selena · 时间」拉回文档流,
+   标签直接跟在名字后面(同一行)。头像 34px 比这一行高,下缘探进下一行左边那一列
+   —— 那一列本来就空着(内容都从 45 起),不挤任何东西。
+   只在有时间那颗 span 时这么排(:has):没有时间的老底稿,名字是行的 ::after 绝对定位画的,
+   标签再上去就压在名字上了,那种情况照常让 20px。 */
+:root[data-skin='shouzhang'] .chat__section > .tl--bgnote.chat__row > .tl__node {
+  display: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--bgnote.is-wake.chat__row[data-turn-first]:has(> .tl__who) {
+  padding-top: 7px;
+  align-items: center;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--bgnote.is-wake.chat__row[data-turn-first] > .tl__who {
+  position: static;
+  flex: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--bgnote.is-wake.chat__row[data-turn-first]:has(> .tl__who) > .tl__body {
+  flex: 0 1 auto;
+}
+:root[data-skin='shouzhang'] .bgchip__btn {
+  background: var(--sz-card);
+  box-shadow: 0 0 0 1.2px var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .bgchip__btn:hover,
+:root[data-skin='shouzhang'] .bgchip__btn.is-open {
+  background: var(--sz-butter);
+}
+:root[data-skin='shouzhang'] .bgbell {
+  --bgbell-fill: var(--sz-mint-d);
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .bgbell[data-tone='stop'] {
+  --bgbell-fill: var(--sz-butter-d);
+}
+:root[data-skin='shouzhang'] .bgbell[data-tone='err'] {
+  --bgbell-fill: var(--sz-rose-d);
+}
+:root[data-skin='shouzhang'] .bgbell[data-tone='ev'] {
+  --bgbell-fill: var(--sz-cyan-d);
+}
+:root[data-skin='shouzhang'] .bgpop__row:hover {
+  background: color-mix(in srgb, var(--sz-butter) 70%, transparent);
+}
+
+/* ── 我这一侧:桃色气泡右边挂一颗巫师头像 + 气泡上方名字(设置→通用,经 use-profile.ts 写进
+   `--me-name`;没填就只有头像),
+   和左边 Selena 头像 + 名字对称:头像上沿和「我」的上沿齐平,气泡在名字下面 20px 处开始。
+   间隔 12 而不是左边的 11:回退徽标 .rewind 挂在气泡右上角往外探 10px,11 会贴上。
+
+   ⚠️ 这 20px 不在气泡里。气泡本身就是这一行的根盒子(还兼着键盘光标和焦点框),往上腾地方
+      只能 margin-top —— 虚拟化量不到。所以地方是**上一行**让出来的:上一轮的最后一块挂着
+      `data-before-q`(chat-views.tsx 按数据挂,不按兄弟关系),这里给它 padding-bottom 20,
+      量得到;列表最顶上那条提问没有上一行,由 `.chat__log` 的 padding-top 20 让。
+      头像和「我」照旧悬空画(不占流),只是悬进去的那 20px 现在是空的。
+      没让出来的一种:一轮里一块回答都没有就接着发下一句(两个提问气泡挨着)—— 上一行是气泡
+      自己,同样没地方垫。这种第二条按数据挂 `data-after-q`(chat-views.tsx),头像和名字整个
+      收掉,当成同一个人接着说(同 Selena 一轮里第二块起不挂头像);右让的 46px 留着,两条右缘对齐。
+   名字也画在头像这颗 ::before 里:字本身透明,text-shadow 把影子挪到头像外面。::after 占不得
+      —— 三行截断的渐隐(.msg--user--clipped::after)用着它。名字比 34px 的格子宽,所以
+      direction: rtl —— 放不下的行按 start 对齐,rtl 的 start 是右边:字的右缘钉在内容盒右缘,
+      往左溢出,和名字多长无关。影子的两个位移:
+        横 bw − 46 = 内容盒右缘(气泡右缘 + 46 − bw)挪到气泡右缘,名字和气泡右对齐(左边 Selena 和气泡左对齐);
+        纵 −9      = 字在 32px 内容盒里居中(头像上沿 + 17)挪到头像上沿 + 8(2 + 半个字高)。 */
+:root[data-skin='shouzhang'] .chat__section > .msg--user {
+  margin-right: 46px;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-before-q] {
+  padding-bottom: 20px;
+}
+:root[data-skin='shouzhang'] .chat__log {
+  padding-top: 20px;
+}
+:root[data-skin='shouzhang'] .chat__section > .msg--user::before {
+  content: var(--me-name, '');
+  color: transparent;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: calc(34px - 2 * var(--bw));
+  white-space: nowrap;
+  direction: rtl;
+  text-align: right;
+  text-shadow: calc(var(--bw) - 46px) -9px 0 var(--text);
+  position: absolute;
+  top: -21px;
+  right: -47px;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border: var(--bw) solid var(--sz-ink);
+  border-radius: 10px;
+  /* 巫师小人。
+     data URI 里读不到 CSS 变量,色值都是 --sz-* 的字面量;底色 = --sz-cyan-d。 */
+  background: var(--sz-cyan-d)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M5.2 4Q5.5600000000000005 5.64 7.2 6Q5.5600000000000005 6.36 5.2 8Q4.84 6.36 3.2 6Q4.84 5.64 5.2 4Z' fill='%23fffdf6' stroke='%232a211d' stroke-width='0.9' stroke-linejoin='round'/%3E%3Cpath d='M27.6 20.1Q27.87 21.330000000000002 29.1 21.6Q27.87 21.87 27.6 23.1Q27.330000000000002 21.87 26.1 21.6Q27.330000000000002 21.330000000000002 27.6 20.1Z' fill='%23fffdf6' stroke='%232a211d' stroke-width='0.9' stroke-linejoin='round'/%3E%3Cpath d='M3 33C3.6 29 6.6 26.8 10.4 26.2L16 28.8L21.6 26.2C25.4 26.8 28.4 29 29 33Z' fill='%239fd6aa' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M10.4 26.2L12.4 30.4L16 28.8L19.6 30.4L21.6 26.2' fill='%23c7b6f8' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M16.00 28.40L16.62 29.75L18.09 29.92L17.00 30.93L17.29 32.38L16.00 31.66L14.71 32.38L15.00 30.93L13.91 29.92L15.38 29.75Z' fill='%23f2d58a' stroke='%232a211d' stroke-width='1' stroke-linejoin='round'/%3E%3Ccircle cx='16' cy='20.6' r='6.4' fill='%23ffe3c6' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M9.799999999999999 19.400000000000002C10.2 13.600000000000001 21.799999999999997 13.600000000000001 22.2 19.400000000000002L20.599999999999998 18L18.2 19.200000000000003L16 17.6L13.6 19L11.2 17.8Z' fill='%232a211d' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M9 17.200000000000003L10 21.200000000000003L11.2 18Z' fill='%232a211d' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M23 17.200000000000003L22 21.200000000000003L20.799999999999997 18Z' fill='%232a211d' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Ccircle cx='13.5' cy='21' r='1' fill='%232a211d'/%3E%3Ccircle cx='18.5' cy='21' r='1' fill='%232a211d'/%3E%3Ccircle cx='13.85' cy='20.650000000000002' r='0.32' fill='%23fff'/%3E%3Ccircle cx='18.85' cy='20.650000000000002' r='0.32' fill='%23fff'/%3E%3Ccircle cx='11.6' cy='23' r='1.1' fill='%23f2a9a3' opacity='.75'/%3E%3Ccircle cx='20.4' cy='23' r='1.1' fill='%23f2a9a3' opacity='.75'/%3E%3Cpath d='M13.6 23Q16 25.8 18.4 23Z' fill='%23fff' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cg transform='translate(0 0)'%3E%3Cpath d='M8.6 13.4C9.6 9.4 11.6 5.6 15.6 3.6C18.4 2.2 21.6 2.4 23.8 4.2C21.2 4.4 19.6 6.2 19.6 8.6C19.6 10.4 20.6 12 22.4 13.4Z' fill='%23c7b6f8' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M23.8 4.2L25.6 7.2' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round' fill='none'/%3E%3Cpath d='M24.4 7.2h2.4l-0.4 2.6h-1.6Z' fill='%23f2d58a' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M9.6 11.2C13 12.2 18 12.2 21.4 11.2L22 13.4C18 14.4 12.6 14.4 8.6 13.4Z' fill='%23f2d58a' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M12.2 6.6l3.6 0.5-0.5 3.6-3.6-0.5Z' fill='%23f2d58a' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3Cpath d='M12.9 7.5l2 2.5M15 7.6l-1.9 2.3' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round' fill='none'/%3E%3Cpath d='M4.6 14.6C8 12.6 24 12.6 27.4 14.6C24 16.6 8 16.6 4.6 14.6Z' fill='%23c7b6f8' stroke='%232a211d' stroke-width='1.3' stroke-linejoin='round' stroke-linecap='round'/%3E%3C/g%3E%3C/svg%3E")
+    center / 100% no-repeat;
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .msg--user[data-after-q]::before {
+  content: none;
+}
+
+/* ── 聊天里挂的时间:跟着身份走。基座的画法见 styles.css「聊天里挂的时间」。
+   时间并进头像旁的名字:「Selena · 09:15」「09:15 · <我的名字>」。名字原来画在伪元素里、字色是一整段
+   (Selena 那边是 ::after 的 content,我这边是 ::before 的 text-shadow),混不进一截淡色时间 ——
+   所以有时间时把原名字收掉,由时间那颗 span 自己连名字一起画(名字走它的伪元素,粗体深色;
+   分隔点和时间是淡色)。三段的先后靠 flex 的 order 排,不用量名字有多宽。
+   没有时间(这个功能之前的冷日志)⇒ span 不存在,`:has` 不命中,原名字照旧。 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-turn-first]:has(> .tl__who)::after {
+  content: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__who {
+  display: flex;
+  align-items: baseline;
+  position: absolute;
+  left: 45px;
+  top: 2px;
+  line-height: 12px;
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__who::before {
+  content: 'Selena';
+  order: -2;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__who::after {
+  content: '·';
+  order: -1;
+  margin: 0 0.4em;
+}
+/* 「我」:名字原本是 ::before 的 text-shadow(字本身透明),摘掉影子 = 摘掉名字,头像留着。
+   位置:原名字的字心在气泡上沿往上 13px(见上面那段影子位移的注),12px 行高 ⇒ 下沿 +7;
+   右缘对齐气泡右缘(原影子落在 +1)。连发的第二问(data-after-q)没有名字也没有上方空间,
+   不动它 —— 照基座贴在气泡左下外侧。 */
+:root[data-skin='shouzhang'] .chat__section > .msg--user:not([data-after-q]):has(> .msg__time)::before {
+  text-shadow: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .msg--user:not([data-after-q]) > .msg__time {
+  display: flex;
+  align-items: baseline;
+  right: -1px;
+  bottom: calc(100% + 7px);
+  line-height: 12px;
+}
+:root[data-skin='shouzhang'] .chat__section > .msg--user:not([data-after-q]) > .msg__time::before {
+  content: '·';
+  order: 1;
+  margin: 0 0.4em;
+}
+:root[data-skin='shouzhang'] .chat__section > .msg--user:not([data-after-q]) > .msg__time::after {
+  content: var(--me-name, '');
+  order: 2;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+/* 没填名字(use-profile.ts 挂 data-me-anon):只剩时间,分隔点一起收掉,不留半截「09:15 ·」。 */
+:root[data-skin='shouzhang'][data-me-anon] .chat__section > .msg--user:not([data-after-q]) > .msg__time::before {
+  content: none;
+}
+/* 收尾照基座画「09:18 · 用时 3 分钟」,这套皮不覆盖。⚠️ 别因为"名字旁已经有时刻"把它收掉:
+   名字旁是**开始**时刻(tm.who),收尾是**写完**的时刻(tm.tail.at),两个数不重复;长回答停在底部时
+   收尾这行是唯一看得到"上一次回答是什么时候"的地方。 */
+/* 日期分隔线和下一条提问上方给名字腾的那 20px 叠着:线画在 20px 之上,两段空白不重复。 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-before-q][data-daybreak] {
+  padding-bottom: 60px;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-before-q][data-daybreak] > .tl__daybreak {
+  bottom: 30px;
+}
+
+/* ═══ 消息光标(选中一格)= 一根手绘箭头 ═══════════════════════════════════════════
+   基座给整行画 2px 外描边
+   (styles.css「对话记录里的消息光标」),在这套皮里框住的是「空着的 45px 头像列 + 气泡」,
+   还和气泡自己的墨线叠成两层 —— 撤掉,换成左边那截空列里一根陶土色手绘箭头指着物件。
+   ⚠️ 不能完全不画:这是键盘命令(复制 / 评论 / 跳转)落在哪一格的唯一提示。
+
+   载体是**物件自己**的伪元素 —— 行的 ::before / ::after 在回合首行已经是头像和名字:
+     回答气泡   .msg--assistant::before(皮里本来就 display:none,见上面「正文」)
+     思考胶囊   胶囊那一行的 ::after(展开的思考正文不算,只对着胶囊)
+     其余       .tl__body::after(工具卡就是它;没有气泡的 tl--text、裸行也挂这儿)
+     提问气泡   .msg--user::after(::before 是巫师头像;折叠态原来的渐隐挪到 .msg__clip 上,见下)
+   几何(行坐标):箭头 28×16,右尖停在物件左沿外 3px。物件从 45 起 ⇒ 箭头在 14–42;
+     裸行的 body 从 75 起(点在 58–67),left 多让 30 ⇒ 同样落在 14–42,不压点。
+   回合首行头像占 0–34 × 0–34、物件从 y=20 起 ⇒ 箭头上沿在物件坐标 ≥ 16 才躲得开;
+     思考胶囊只有 24px 高,躲下去就指到下一张工具卡上了,所以首行胶囊改成斜 28° 从头像下面往上指
+     (top:12 时笔画会压进头像 0.8px,所以下挪 3px 留 ~2px 缝)。
+   颜色走 mask + var(--accent),昼夜自动跟;「戳进来」7px 的动画吃 --dur-3(动效关 = 0)。 */
+:root[data-skin='shouzhang'] .chat__section > .chat__row:focus {
+  outline: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__body,
+:root[data-skin='shouzhang'] .chat__section > .tl--thinking.chat__row :is(.msg__thinking-line, .msg__thinking-summary) {
+  position: relative;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--text.chat__row:focus .msg--assistant::before,
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row:not(.tl--thinking):not(:has(.msg--assistant)):focus > .tl__body::after,
+:root[data-skin='shouzhang'] .chat__section > .tl--thinking.chat__row:focus :is(.msg__thinking-line, .msg__thinking-summary)::after,
+:root[data-skin='shouzhang'] .chat__section > .msg--user.chat__row:focus::after {
+  content: '';
+  display: block;
+  float: none;
+  position: absolute;
+  left: -31px;
+  top: calc(50% - 8px);
+  right: auto;
+  bottom: auto;
+  width: 28px;
+  height: 16px;
+  border-radius: 0;
+  background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16'%3E%3Cg fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 9.2C6.5 6.4 10.5 10.6 15 8.4S22 7.2 25.4 8'/%3E%3Cpath d='M19.6 3.4L25.8 8L19.9 12.8'/%3E%3C/g%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 16'%3E%3Cg fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 9.2C6.5 6.4 10.5 10.6 15 8.4S22 7.2 25.4 8'/%3E%3Cpath d='M19.6 3.4L25.8 8L19.9 12.8'/%3E%3C/g%3E%3C/svg%3E")
+    center / contain no-repeat;
+  pointer-events: none;
+  animation: shouzhang-poke var(--dur-3) var(--ease-out);
+}
+@keyframes shouzhang-poke {
+  0% {
+    translate: -7px 0;
+    opacity: 0;
+  }
+  55% {
+    translate: 2px 0;
+    opacity: 1;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+/* 裸行(结果 / 通知 / 元信息 / 分隔):body 从 75 起,多让 30 回到 14–42 那一列。
+   ⚠️ 前缀要和上面那条通用规则一字不差再加 :is() —— 少了那两个 :not() 特指度就比它低,left 不生效。 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row:is(.tl--result, .tl--notice, .tl--meta, .tl--boundary):not(.tl--thinking):not(:has(.msg--assistant)):focus > .tl__body::after {
+  left: -61px;
+}
+/* 回合首行:躲到头像下面 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-turn-first]:focus .msg--assistant::before,
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row[data-turn-first]:not(.tl--thinking):not(:has(.msg--assistant)):focus > .tl__body::after {
+  top: max(16px, calc(50% - 8px));
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--thinking.chat__row[data-turn-first]:focus :is(.msg__thinking-line, .msg__thinking-summary)::after {
+  top: 15px;
+  left: -33px;
+  rotate: -28deg;
+}
+/* 叫醒她的那条铃铛(上面「后台回报」段):名字被拉回文档流,标签跟在「Selena · 时间」后面同一行,
+   左边那列整个被头像和名字占了。斜着从头像下面往上指试过:行只有 41px 高,箭头落进下一行,
+   尖正好挨着下一张气泡的左上角,读着像在指那张气泡。改成**标签右边一根朝左的箭头**(镜像)。
+   body 平时就留 34px 右边距:短标签看不出来(行尾本来空着),长标签提前 34px 截断,
+   这样 focus 前后布局一样、箭头也不会探出行右缘。
+   max-width 640 = 标签自己的封顶(styles.css .bgchip):不跟着封,长标签时 body 撑满整行、
+   标签停在 640,箭头挂 body 右沿就离标签几百 px 远。 */
+:root[data-skin='shouzhang'] .chat__section > .tl--bgnote.is-wake.chat__row[data-turn-first]:has(> .tl__who) > .tl__body {
+  margin-right: 34px;
+  max-width: 640px;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--bgnote.is-wake.chat__row[data-turn-first]:has(> .tl__who):not(.tl--thinking):not(:has(.msg--assistant)):focus > .tl__body::after {
+  left: calc(100% + 3px);
+  top: calc(50% - 8px);
+  scale: -1 1;
+  animation-name: shouzhang-poke-rev;
+}
+@keyframes shouzhang-poke-rev {
+  0% {
+    translate: 7px 0;
+    opacity: 0;
+  }
+  55% {
+    translate: -2px 0;
+    opacity: 1;
+  }
+  100% {
+    translate: 0 0;
+  }
+}
+/* 折叠成三行的长提问:气泡的 ::after 原来是底部渐隐(styles.css .msg--user--clipped::after),
+   要让给箭头,渐隐挪进 .msg__clip(真正裁字的那层)。.msg__clip 是 overflow:hidden,
+   绝对定位的 bottom:0 落在它**可见**的下沿,和原来盖在气泡下沿差一个下内边距 —— 那截本来就是
+   纯桃色,看不出差别。只动主对话(.chat__section >),秘书抽屉照旧。 */
+:root[data-skin='shouzhang'] .chat__section > .msg--user--clipped::after {
+  content: none;
+}
+:root[data-skin='shouzhang'] .chat__section > .msg--user--clipped .msg__clip {
+  position: relative;
+}
+:root[data-skin='shouzhang'] .chat__section > .msg--user--clipped .msg__clip::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2em;
+  background: linear-gradient(to bottom, transparent, var(--sz-peach));
+  pointer-events: none;
+}
+
+/* ═══ 对比度收尾(skin-contrast 静态探针,shouzhang 基线清零) ═══════════════════════
+   都是基座「实底 + 白字 / 淡字压淡底」在这套暖纸色上掉到 4.5 以下的存量。
+   照规矩④:实心小物件换粉彩贴纸 + 墨字;淡字压淡底的把字色提一档。
+   color 和 background 写在同一条(见第二组顶上的注)。 */
+:root[data-skin='shouzhang'] .tv-sect-dot {
+  color: var(--brand-gold);
+  background: var(--bg);
+}
+:root[data-skin='shouzhang'] .logs__times {
+  color: var(--text);
+  background: var(--border);
+}
+:root[data-skin='shouzhang'] .docktab__x:hover {
+  color: var(--danger-hover);
+  background: var(--border);
+}
+:root[data-skin='shouzhang'] .runpop__chip.is-on {
+  color: var(--sz-ink);
+  background: var(--sz-peach-d);
+  border-color: var(--sz-ink);
+}
+/* 抽屉里那颗本来就是桃色(--butler-msgbubble-gradient);这条盖的是抽屉外的基座默认 */
+:root[data-skin='shouzhang'] .butler__msg--user {
+  color: var(--sz-ink);
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] .butler-drawer__unread {
+  color: var(--sz-ink);
+  background: var(--sz-rose-d);
+  box-shadow: inset 0 0 0 1px var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .vinelab__play {
+  color: var(--sz-ink);
+  background: var(--sz-peach-d);
+  box-shadow: inset 0 0 0 1px var(--sz-ink);
+}
+/* 文字高亮的「当前那处」:荧光笔黄 + 墨字。其余匹配是陶土 26% 的淡桃底,
+   当前项要和它们一眼分开,所以不用同色系的桃色贴纸。 */
+:root[data-skin='shouzhang'] ::highlight(selena-find-on),
+:root[data-skin='shouzhang'] ::highlight(selena-swoop) {
+  color: var(--sz-ink);
+  background-color: var(--sz-butter-d);
+}
+
+/* ═══ 零散部位(三) ═════════════ */
+
+/* 提交历史的泳道色:基座那 8 支是 GitHub 暗色调(Selena 紫、纯红),压在纸色上发冲。
+   换成六支粉彩各自的「深一档」+ 梅子 + 墨灰 —— 线是 1.5px 的细描边,粉彩本色压纸只有
+   ~1.6:1 看不清,这一档都在 3.5:1 以上(非文字图形的 3:1 线)。 */
+:root[data-skin='shouzhang'] {
+  --graph-c0: #c0703f;
+  --graph-c1: #4f8f5f;
+  --graph-c2: #7f66cc;
+  --graph-c3: #c0584f;
+  --graph-c4: #a07d1c;
+  --graph-c5: #3f8aa0;
+  --graph-c6: #a35f87;
+  --graph-c7: #7a7068;
+}
+/* gitseq 横幅里的次要按钮:按钮是物件,上墨线(「继续」那颗在第二组已是桃色贴纸) */
+:root[data-skin='shouzhang'] .gitseq__act {
+  border-color: var(--sz-ink);
+}
+/* 可按的键提示:陶土只当字色 → 桃色淡底 + 墨线 + 墨字 */
+:root[data-skin='shouzhang'] .kbd--live {
+  color: var(--sz-ink);
+  background: var(--sz-peach);
+  border-color: var(--sz-ink);
+}
+/* 整窗崩溃卡:同设置弹窗那张(墨线 + 3px 硬影) */
+:root[data-skin='shouzhang'] .errbox__card {
+  border-color: var(--sz-ink);
+  box-shadow: 3px 3px 0 var(--sz-ink);
+}
+/* 二维码白底留着(相机要黑在白上),只把柔影换成墨线 */
+:root[data-skin='shouzhang'] .remote__qr {
+  box-shadow: inset 0 0 0 1px var(--sz-ink);
+}
+/* avy 底部提示条:通栏的东西不加影,顶边换墨线 */
+:root[data-skin='shouzhang'] .avy__hint {
+  border-top-color: var(--sz-ink);
+  box-shadow: none;
+}
+/* 终端 dock 当前标签:原来只有纸面底 + 淡线,和未选中的几乎分不开 → 桃色底 + 墨线 + 600
+   (底边 border-bottom:0 是基座的,标签坐在内容区顶线上) */
+:root[data-skin='shouzhang'] .docktab.is-active {
+  color: var(--sz-ink);
+  background: var(--sz-peach);
+  border-color: var(--sz-ink);
+  font-weight: 600;
+}
+/* 秘书抽屉头副标是汉字题注「<名字> 的工作手账」,基座那条 italic 是给英文
+   "<名字>'s Chatelaine" 的 —— 汉字没有斜体字形,只会被切变成伪斜体(同顶栏 .brand__sub) */
+:root[data-skin='shouzhang'] .butler-drawer__id span {
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-style: normal;
+}
+
+/* ── 文件图标:Catppuccin 换手账线色 + 错位马克笔底。手账皮默认就是这套主题(skins/index.ts defaultIconTheme)。
+ *    Latte 原色在纸面 #fbf9f1 上 7 色不到 3:1(玫瑰 2.51、黄 2.48、天蓝 2.65…),所以线
+ *    压到同色相的深一档,颜色交给底下那条粉彩去给;粉彩取自本文件顶部的 --sz-*-d 那排。
+ *    底层是 icons/index.tsx 的 `.ctp-mk`,styles.css 默认 display:none。 */
+:root[data-skin='shouzhang'] .ftree__icon--ctp {
+  overflow: visible;
+  --ctp-rosewater: #914f77;
+  --ctp-flamingo: #914f77;
+  --ctp-pink: #914f77;
+  --ctp-mauve: #6d53b8;
+  --ctp-lavender: #6d53b8;
+  --ctp-red: #b0413a;
+  --ctp-maroon: #b0413a;
+  --ctp-peach: #9c501c;
+  --ctp-yellow: #7f6001;
+  --ctp-green: #317143;
+  --ctp-teal: #1d6d83;
+  --ctp-sky: #1d6d83;
+  --ctp-sapphire: #1d6d83;
+  --ctp-blue: #3a5fa8;
+  --ctp-text: var(--sz-ink);
+  --ctp-overlay1: #7a7068;
+}
+:root[data-skin='shouzhang'] .ftree__icon--ctp .ctp-mk {
+  display: inline;
+  --ctp-rosewater: #eab7d3;
+  --ctp-flamingo: #eab7d3;
+  --ctp-pink: #eab7d3;
+  --ctp-mauve: var(--sz-lav-d);
+  --ctp-lavender: var(--sz-lav-d);
+  --ctp-red: var(--sz-rose-d);
+  --ctp-maroon: var(--sz-rose-d);
+  --ctp-peach: var(--sz-peach-d);
+  --ctp-yellow: var(--sz-butter-d);
+  --ctp-green: var(--sz-mint-d);
+  --ctp-teal: var(--sz-cyan-d);
+  --ctp-sky: var(--sz-cyan-d);
+  --ctp-sapphire: var(--sz-cyan-d);
+  --ctp-blue: #bccdf3;
+  --ctp-text: #e3d6c0;
+  --ctp-overlay1: #e3d6c0;
+}
+:root[data-skin='shouzhang'] .ftree__icon--ctp .ctp-mk * {
+  stroke-width: 2.6px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ── 界面图标:墨线 + 错位马克笔底。底层是 ui-shared `Multi` 垫的
+ *    `.glyph--mk`(同形、错位 .7 格,styles.css 默认 display:none);颜色按语义,表在
+ *    glyphs.tsx 的 TONE,落成 data-tone,没登记的是桃色。线本身不动(currentColor)。
+ *    svg 放开 overflow:底层错位 + 加粗后最远探出 16 格边 ~2 格,不放开会被切掉一条边。 */
+:root[data-skin='shouzhang'] svg:has(> .glyph--mk) {
+  overflow: visible;
+}
+:root[data-skin='shouzhang'] .glyph--mk {
+  display: inline;
+  color: var(--sz-peach-d);
+}
+:root[data-skin='shouzhang'] .glyph--mk[data-tone='lav'] {
+  color: var(--sz-lav-d);
+}
+:root[data-skin='shouzhang'] .glyph--mk[data-tone='butter'] {
+  color: var(--sz-butter-d);
+}
+:root[data-skin='shouzhang'] .glyph--mk[data-tone='mint'] {
+  color: var(--sz-mint-d);
+}
+:root[data-skin='shouzhang'] .glyph--mk[data-tone='cyan'] {
+  color: var(--sz-cyan-d);
+}
+:root[data-skin='shouzhang'] .glyph--mk[data-tone='rose'] {
+  color: var(--sz-rose-d);
+}
+:root[data-skin='shouzhang'] .glyph--mk * {
+  stroke-width: 2.6px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* ═══ 手账元素(一) ═══
+   全部吃 token,夜篇自动跟;唯一写死色的是 ④ 的纸飞机 data URI,夜篇那份由生成脚本换色。 */
+
+/* ── ① 日期分隔 → 双框日期章。日期是 .tl__daybreak 里的裸文本节点,没有自己的盒子,所以整条分隔
+      收成一枚居中的章(两侧的线撤掉)。章高 24px(16 行高 + 上下 3 + 边 1),落在行的 padding-bottom
+      里(40 / 名字让位时 60,基座与本皮「聊天里挂的时间」那段),不改行高 ⇒ 虚拟化量高不受影响。 */
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__daybreak {
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 3px 12px;
+  border: 1px solid var(--sz-ink);
+  border-radius: 3px;
+  box-shadow:
+    inset 0 0 0 2px var(--bg),
+    inset 0 0 0 3px var(--sz-ink);
+  background: var(--bg);
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__daybreak::before,
+:root[data-skin='shouzhang'] .chat__section > .tl.chat__row > .tl__daybreak::after {
+  content: none;
+}
+
+/* ── ② 秘书的会话分隔:「新会话」= 上面的她已经不记得了 → 一条上下都撕开的纸条;
+      「接着上面这段继续」= 缝上 → 两侧墨色虚线。两种靠 butler-hub.tsx 挂的 data-mode 区分(文案 CSS 读不到)。
+      纸条上下各 9px(齿 5 + 留白 4),往上收 5px(= 9 − 基座的 4px padding),让字仍在原来那一行的位置、
+      和左边时间线的空心点对齐;
+      不收下沿 —— 后一行的纸面会盖住下面那排齿。 */
+:root[data-skin='shouzhang'] .butler__boundary {
+  opacity: 1;
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 12px;
+  color: var(--muted);
+}
+:root[data-skin='shouzhang'] .butler__boundary[data-mode='new'] {
+  justify-content: center;
+  margin-top: -5px;
+  padding: 9px 0;
+  color: var(--text);
+  background: color-mix(in srgb, var(--sz-ink) 9%, transparent);
+  -webkit-mask:
+    conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) 0 0 / 8px 5px repeat-x,
+    linear-gradient(#000 0 0) 0 5px / 100% calc(100% - 10px) no-repeat,
+    conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) 0 100% / 8px 5px repeat-x;
+  mask:
+    conic-gradient(from 135deg at 50% 0, #000 90deg, #0000 0) 0 0 / 8px 5px repeat-x,
+    linear-gradient(#000 0 0) 0 5px / 100% calc(100% - 10px) no-repeat,
+    conic-gradient(from -45deg at 50% 100%, #000 90deg, #0000 0) 0 100% / 8px 5px repeat-x;
+}
+:root[data-skin='shouzhang'] .butler__boundary[data-mode='new']::before,
+:root[data-skin='shouzhang'] .butler__boundary[data-mode='new']::after {
+  content: none;
+}
+:root[data-skin='shouzhang'] .butler__boundary[data-mode='resumed']::before,
+:root[data-skin='shouzhang'] .butler__boundary[data-mode='resumed']::after {
+  height: 0;
+  background: none;
+  border-top: 1.5px dashed;
+  border-top-color: color-mix(in srgb, var(--sz-ink) 55%, transparent);
+}
+
+/* ── ③ 回答里的 markdown(轻档):引用 = 奶油黄便签底 + 左边一截桃色胶带;小标题 = 下半截马克笔
+      (h2 桃 / h3 天蓝,fit-content 让底色只铺在字下面);分隔线 = 剪刀虚线。
+      剪刀的底色要和气泡一致才能「切断」虚线 —— 只在助手气泡(--sz-her)里成立;别处的 .md
+      (秘书、计划页)底色不同,所以 hr 这条只挂在主对话的助手气泡上。 */
+:root[data-skin='shouzhang'] .md blockquote {
+  position: relative;
+  padding: 6px 12px 6px 16px;
+  border-left: 0;
+  border-radius: 2px;
+  background: var(--sz-butter);
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .md blockquote::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--sz-peach-d) 90%, transparent) 0 3px,
+    color-mix(in srgb, #fff 45%, transparent) 3px 4.5px
+  );
+}
+:root[data-skin='shouzhang'] .md h1,
+:root[data-skin='shouzhang'] .md h2,
+:root[data-skin='shouzhang'] .md h3 {
+  width: fit-content;
+  padding: 0 3px;
+}
+/* 助手气泡里的一级标题居中,当文档标题用:整段只有一个 h1 才居中,有两个以上就都不居中
+   (:only-of-type —— h1 在这里都是同层兄弟,ReactMarkdown 直出);h2 起照常靠左。h1 是 fit-content,
+   靠左右 auto 居中,text-align 管折行。流式输出中第二个 h1 冒出来时,第一个会从居中跳回左边。只挂 .msg--assistant —— .md 还用在思考区 / 工具结果 / 旁聊 / 技能正文,那些不跟。 */
+:root[data-skin='shouzhang'] .msg--assistant.md h1:only-of-type {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+/* h1 = 黄色马克笔,和待办备注同一笔;md 预览那边是胶带页眉,不跟这条。 */
+:root[data-skin='shouzhang'] .md h1 {
+  background: linear-gradient(transparent 58%, color-mix(in srgb, var(--sz-butter-d) 75%, transparent) 58% 92%, transparent 92%);
+}
+/* 有序列表 = 墨线圆圈序号,和 md 预览 / 待办备注同一套。规则写在「文档 / 排期 / 其余」①② 那里,三处共用。 */
+:root[data-skin='shouzhang'] .md h2 {
+  background: linear-gradient(transparent 55%, color-mix(in srgb, var(--sz-peach-d) 60%, transparent) 55% 92%, transparent 92%);
+}
+:root[data-skin='shouzhang'] .md h3 {
+  background: linear-gradient(transparent 55%, color-mix(in srgb, var(--sz-cyan-d) 60%, transparent) 55% 92%, transparent 92%);
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--text.chat__row .msg--assistant.md hr {
+  position: relative;
+  height: 0;
+  margin: 16px 0;
+  border: 0;
+  border-top: 1.5px dashed;
+  border-top-color: color-mix(in srgb, var(--sz-ink) 45%, transparent);
+  overflow: visible;
+}
+:root[data-skin='shouzhang'] .chat__section > .tl--text.chat__row .msg--assistant.md hr::before {
+  content: '✂';
+  position: absolute;
+  left: 8px;
+  top: -11px;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--sz-ink);
+  background: var(--sz-her);
+}
+
+/* ── ④ 整块面板的空态(历史侧栏 / 待办 / 计时报表 / 方案 / 记忆 / magit):上面一只错位马克笔底的纸飞机
+      (同界面图标的笔触),字换手写体。文案全是写死的句子,GB2312 子集盖得住。
+      菜单里那档 --sm 不动;历史侧栏读失败那条(--error)是报错不是空,不挂纸飞机。纸飞机是 data URI(写死 #2a211d 墨 + #f5bb93 桃),夜篇换色见文件头注。 */
+:root[data-skin='shouzhang'] .empty-state--panel {
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 15px;
+}
+:root[data-skin='shouzhang'] .empty-state--panel:not(.sidebar__empty--error)::before {
+  content: '';
+  display: block;
+  width: 56px;
+  height: 44px;
+  margin: 0 auto 10px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 44'%3E%3Cpath d='M12 24L52 8L40 40L30 30Z' fill='%23f5bb93'/%3E%3Cg fill='none' stroke='%232a211d' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M9 21L49 5L37 37L27 27Z'/%3E%3Cpath d='M27 27L49 5'/%3E%3Cpath d='M27 27L25 36L31 31'/%3E%3C/g%3E%3C/svg%3E") center / contain no-repeat;
+}
+
+/* ═══ 手账元素(二) ═══
+   全部只用 token(--sz-* / --accent),夜篇自动跟着换色,不进夜篇的生成段
+   (唯一例外是 ④ 当前标签的深字,那条手写在 ④ 末尾,理由见那里)。 */
+
+/* ── ① 她回答里的加粗 = 桃色马克笔,只涂字的下半截(同小标题的笔法)。
+      ⚠️ 不能用黄:⌘F 的「当前那处」是 --sz-butter-d(见「对比度收尾」那段),黄底的加粗里搜到字就分不出当前项。
+      clone:加粗折行时每一段各自带两头的 1px,不会断成半截。 */
+:root[data-skin='shouzhang'] .msg--assistant.md strong {
+  padding: 0 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: linear-gradient(transparent 58%, color-mix(in srgb, var(--sz-peach-d) 65%, transparent) 58% 94%, transparent 94%);
+}
+
+/* ── ② 步骤清单全勾完 = 右边斜盖一枚朱砂圆印「完成」,印泥不匀。
+      纯 CSS:「有条目,且没有一条不是完成」。只认 .todolist__item —— 「子代理进度」也叫 .todoblock,条目类名不同,不会被盖。
+      双圈 = border + 负 outline-offset 的 outline(Chromium 的 outline 跟着 border-radius 走)。线宽写死 px,不吃 --bw(有的皮把它设成 0)。
+      印泥不匀 = feTurbulence 噪声当遮罩:alpha = 4.2·R + off,昼篇 off −1.15(平均墨量 77%)。夜篇缺口露出的是深底、反差大,
+      同一档看着更花,所以夜篇换 off −1.05(82%)—— 夜篇那条由生成脚本从这里抽 URL 改参数,改这串要连夜篇一起看。
+      遮罩图案是固定的,每枚章缺墨的位置都一样(一屏多张做完的清单时细看能认出来)。
+      印色是章自己的 --sz-seal,不读 --sz-ink(夜篇工具卡里 --sz-ink 被就地改成薄荷)。
+      盖章时块右边让出 92px、最矮 62px(章 56px 不探出块):代价是最后一步勾上那一刻可能重新折行。
+      只有 1 条的清单块自然高 41px,整章要撑 +21px、底下空一截 → 缩成 44px 章、块最矮 48px(+7px),见下一段。 */
+:root[data-skin='shouzhang'] .todoblock:has(.todolist__item):not(:has(.todolist__item:not(.is-completed))) {
+  position: relative;
+  min-height: 62px;
+  padding-right: 92px;
+}
+:root[data-skin='shouzhang'] .todoblock:has(.todolist__item):not(:has(.todolist__item:not(.is-completed)))::after {
+  --sz-seal: #c4473b;
+  content: '完成';
+  position: absolute;
+  right: 22px;
+  top: 50%;
+  translate: 0 -50%;
+  rotate: -10deg;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border: 2px solid var(--sz-seal);
+  border-radius: 50%;
+  outline: 1px solid var(--sz-seal);
+  outline-offset: -6px;
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 15px;
+  letter-spacing: 1px;
+  /* 字和圈同心:不垫时 mac 上字的墨迹框偏下 0.5px、重心偏左 0.3px ——
+     下:Xiaolai 的 ascent/descent 在 mac 上取整后基线落低半格(Linux 不会,同一枚章 Linux 是正的);
+     左:letter-spacing 在「成」后面也加 1px,居中的是带尾巴的那串。底垫 1px 抬 0.5、左垫 1px 抵掉尾巴。
+     mac 实测垫后框 (+0.25, 0)、重心 (+0.1, −0.38)。 */
+  padding: 0 0 1px 1px;
+  color: var(--sz-seal);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.42' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  4.2 0 0 0 -1.15'/%3E%3C/filter%3E%3Crect width='56' height='56' filter='url(%23n)'/%3E%3C/svg%3E") 0 0 / 56px 56px;
+  pointer-events: none;
+}
+/* 只有 1 条(没有「一条后面还跟一条」)= 44px 小章(的 S;
+   半章骑边线的 H1/H2 被否:卡片只有 50px 高,章会上下探出墨线框 / 切线横穿「完成」两字)。
+   遮罩仍按 56px 一格铺,颗粒和大章同一套,只是露出左上 44px;夜篇那条只换 mask-image 和印色,这里不用动。 */
+:root[data-skin='shouzhang'] .todoblock:has(.todolist__item):not(:has(.todolist__item:not(.is-completed))):not(:has(.todolist__item + .todolist__item)) {
+  min-height: 48px;
+  padding-right: 80px;
+}
+:root[data-skin='shouzhang'] .todoblock:has(.todolist__item):not(:has(.todolist__item:not(.is-completed))):not(:has(.todolist__item + .todolist__item))::after {
+  right: 24px;
+  width: 44px;
+  height: 44px;
+  border-width: 1.5px;
+  outline-offset: -5px;
+  font-size: 12px;
+  letter-spacing: 0;
+  padding: 0 0 1px 0; /* 没有字距尾巴,左边不垫;底垫同大章(mac 实测框 (+0.25, −0.25)、重心 (+0.1, −0.3)) */
+}
+
+/* ── ③ 我贴的图(缩略图)= 上沿正中贴一截略歪的青色胶带,尺寸不变(不贴两角:
+      图才 38px 高,竖图时左右两截几乎碰头;和抽屉便签同一种「一截跨在上缘」)。
+      黄胶带贴在桃色气泡上看不见,所以用青。胶带要探出图片上沿,得拿掉基座的 overflow:hidden,
+      圆角改裁在 img 自己身上;基座 hover 变描边色那条随 border:0 没了,改成 img 的外圈。 */
+:root[data-skin='shouzhang'] .msg__thumb {
+  position: relative;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+}
+:root[data-skin='shouzhang'] .msg__thumb img {
+  border-radius: 1px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--sz-ink) 30%, transparent);
+}
+:root[data-skin='shouzhang'] .msg__thumb:hover img {
+  box-shadow: 0 0 0 1.5px var(--accent);
+}
+:root[data-skin='shouzhang'] .msg__thumb::before {
+  content: '';
+  position: absolute;
+  top: -5px;
+  left: 50%;
+  width: 22px;
+  height: 9px;
+  transform: translateX(-50%) rotate(-4deg);
+  background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--sz-cyan-d) 90%, transparent) 0 4px, color-mix(in srgb, #fff 45%, transparent) 4px 5.6px);
+  pointer-events: none;
+}
+
+/* ── ⑤ 排期看板:今天那列的「周X」外面手绘两圈(两笔不重合,像随手圈的),卡片不动。
+      线宽写死 1.5px,不吃 --bw(有的皮把它设成 0,线就画空了)。圈往右探 9px,
+      所以 b 让出 6px 右边距,别压到后面的日期。 */
+:root[data-skin='shouzhang'] .tp-board .tp-day.is-today .tp-day__h b {
+  position: relative;
+  margin-right: 6px;
+  padding: 0 2px;
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .tp-board .tp-day.is-today .tp-day__h b::before,
+:root[data-skin='shouzhang'] .tp-board .tp-day.is-today .tp-day__h b::after {
+  content: '';
+  position: absolute;
+  inset: -6px -9px -5px -11px;
+  border: 1.5px solid var(--accent);
+  border-radius: 52% 46% 55% 44% / 58% 46% 56% 42%;
+  transform: rotate(-5deg);
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'] .tp-board .tp-day.is-today .tp-day__h b::after {
+  inset: -5px -7px -6px -13px;
+  transform: rotate(4deg);
+  opacity: 0.55;
+}
+
+/* ── ④ 标签索引贴(只管 safari 档 = 默认档;其余四档是用户自选的几何,不碰)。
+      每张标签是一枚上圆角的纸片,墨线描边、底边敞开坐在轨底那条墨线上;颜色是标签自己的 data-tint
+      (建标签时在同项目里挑用得最少的一色、之后改名拖动都不变,见 tab-tint.ts);右侧面板的标签不挂 = 白纸色。
+      当前那张:满色 + 字重 + 高出一截(规矩:不只改字色);没选中的淡一半。
+
+      ⚠️ 「高出一截」不能靠改 height:轨是贴底对齐,高度一变 offsetTop 就变,标签条的 FLIP(motion.ts useFlip)
+         会把它当成「位置挪了」补一段纵向位移 ——「先跳上去再滑下来」。所以所有标签一样高,
+         当前那张用**独立的 translate 属性**往上抬 4px,底下空出来的 4px 用 box-shadow 补一截同色、带两侧墨边的纸;
+         translate 和 FLIP 的 transform 是两条属性,叠得起来,互不覆盖。
+      ⚠️ 不能反过来让没选中的往下沉、靠轨的 overflow-y:hidden 裁掉:沉出去的 4px 算进轨的
+         可滚动区域,hidden 只拦用户滚、不拦程序滚 —— 真 app 里一次 hover 的 scrollIntoViewIfNeeded 就把整条轨
+         往上滚了 4px,底线从标签腰上穿过去。往上抬 + 阴影都不进可滚动区域(阴影是视觉溢出)。
+      ⚠️ 所有标签同宽同间距:基座 safari 档给当前那张加的 0 6px 外边距在这里抹平。不抹的话换一张当前标签,
+         中间那几张的 offsetLeft 整体变 6px,FLIP 演成一段横移(1→4 实测 -6px;抹平后不动)。
+
+      动画:新当前那张带一点回弹抽上来、旧的沉回去(translate 过渡);轨底那条墨线在当前标签
+      底下断开一口,切换时这个口从旧标签**滑**到新标签 —— 跨得越远滑得越长,补回「从哪张切过来」。
+      时长走 --dur-2/3,设置里「动效:减少 / 关闭」自动缩短 / 归零。 */
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tabbar {
+  align-items: flex-end;
+  padding-bottom: 0;
+  /* 轨底墨线改由下面的 ::after 画(要挖口)。border 在 padding box 外,伪元素进不去 —— 轨的 overflow-y:hidden 会裁。 */
+  border-bottom: 0;
+}
+/* 胶囊指示器撤掉:背景画在每张纸片自己身上,留着它就是多一块色块。 */
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tabbar::before {
+  display: none;
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab:not(.is-active):not(:hover) + .tab:not(.is-active):not(:hover)::before {
+  content: none; /* 标签之间那根竖分隔线:纸片自己有墨边,不要了 */
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab,
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-active {
+  --c: var(--sz-card);
+  height: 27px;
+  margin: 0 3px 0 0;
+  padding: 0 12px;
+  border: 1px solid var(--sz-ink); /* 写死 px,不吃 --bw */
+  border-bottom: 0;
+  border-radius: 7px 7px 0 0;
+  color: var(--text);
+  background: color-mix(in srgb, var(--c) 42%, var(--bg));
+  /* × 浮在标题上要不透明底(基座 safari 档那条理由),跟着纸片的颜色走,不然是一块白方。 */
+  --tab-close-face: color-mix(in srgb, var(--c) 42%, var(--bg));
+  translate: none;
+  /* 两层阴影和当前那张同构、只是藏在纸片身后 —— 好让「补出来的那截」跟着抬起的过程一起长出来(同一条回弹曲线,
+     底边一直贴着底线),而不是抬到一半底下先空出一条缝。 */
+  /* 颜色也和纸片底同一个表达式:切换时底色在渐变,补的那截跟着一起渐变,不会先到终色、在接缝处差出一条。 */
+  box-shadow: 0 1px 0 -1px color-mix(in srgb, var(--c) 42%, var(--bg)), 0 0 0 0 var(--sz-ink);
+  transition:
+    translate var(--dur-3) cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow var(--dur-3) cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color var(--dur-2) var(--ease-out),
+    color var(--dur-2) var(--ease-out);
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab[data-tint='0'] { --c: var(--sz-peach-d); }
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab[data-tint='1'] { --c: var(--sz-cyan-d); }
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab[data-tint='2'] { --c: var(--sz-lav-d); }
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab[data-tint='3'] { --c: var(--sz-butter-d); }
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab[data-tint='4'] { --c: var(--sz-mint-d); }
+/* 悬停:基座那条 `.tab:not(.is-active):hover` 选择器更重,会把纸片换成半透明 --tab-face,这里压回来、再浓一档。 */
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab:not(.is-active):hover {
+  background: color-mix(in srgb, var(--c) 70%, var(--bg));
+  --tab-close-face: color-mix(in srgb, var(--c) 70%, var(--bg));
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-active {
+  translate: 0 -4px;
+  /* 补底下那 4px:第一层是收进 1px 的同色块(下移 5px,正好铺到底线),第二层是整宽的墨(下移 4px),
+     两侧各露 1px = 纸片的竖边接着往下画。 */
+  box-shadow: 0 5px 0 -1px var(--c), 0 4px 0 0 var(--sz-ink);
+  background: var(--c);
+  --tab-close-face: var(--c);
+}
+/* 挖口的位置吃 useTabIndicator 量好的 --tab-ind-x/w(原来喂给胶囊的那一套),不加 JS。
+   两个长度注册成 <length> 才能过渡 —— 没注册的自定义属性是离散的,只会跳。名字带 --sz- 前缀:@property 是全局的。
+   口比纸片窄 2px(两侧各让出 1px 墨边),纸片的竖边落到底线上是闭合的。 */
+@property --shouzhang-gx {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+@property --shouzhang-gw {
+  syntax: '<length>';
+  inherits: false;
+  initial-value: 0px;
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tabbar::after {
+  content: '';
+  top: auto;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  width: auto;
+  height: 1px;
+  translate: none;
+  --shouzhang-gx: var(--tab-ind-x, 0px);
+  --shouzhang-gw: var(--tab-ind-w, 0px);
+  background: linear-gradient(
+    to right,
+    var(--sz-ink) calc(var(--shouzhang-gx) + 1px),
+    transparent 0 calc(var(--shouzhang-gx) + var(--shouzhang-gw) - 1px),
+    var(--sz-ink) 0
+  );
+}
+/* 一张当前标签都没有(右侧面板关掉最后一格预览之后)时基座把两个伪元素整个收掉 —— 那会连底线一起没了。
+   这里留着线:那种状态下 hook 把 --tab-ind-w 写成 0,口宽 -2px,渐变自动合拢成一条整线。 */
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tabbar[data-tab-ind-none]::after {
+  display: block;
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tabbar[data-tab-ind-ready]::after {
+  transition:
+    --shouzhang-gx var(--dur-3) var(--ease-out),
+    --shouzhang-gw var(--dur-3) var(--ease-out);
+}
+/* 夜篇:当前那张是糖果实色贴纸,字换深字(糖果段规矩③)。生成器只会从「背景 --sz-*-d + 字 --sz-ink」的
+   规则里自动抽,这里颜色经 --c 中转、字是 --text,抽不到,所以手写。没色签的(右侧面板,白纸色)不换。 */
+:root[data-skin='shouzhang'][data-theme='dark'][data-tabstyle='safari'] .tab.is-active[data-tint] {
+  color: var(--sz-on-d);
+}
+/* 拖拽排序的落点:对夹 ▶◀。
+   为什么不用基座那条 inset 线:上面两条把 .tab 的 box-shadow 整个换成了补纸片底边的两层,选择器更重,
+   基座的 `.tab.is-drop-before/after` 被盖得一干二净 —— 拖的时候看不出会落在哪。
+   就算接回来,2px 线贴在 1px 墨边里、上面还是 7px 圆角,压在粉彩纸片上几乎看不见。
+   画法:挂落点那张标签的 ::after,立在它和邻居之间的缝正中 —— 不参与布局、不改命中矩形(tab-dnd.ts 按
+   标签左右半边判落点,盒子一动落点就抖)。两个小三角从左右夹住缝,中间一根 2px 细杆到底线;
+   形状用 SVG 做 mask、颜色走 background,所以照样吃 --sz-ink(夜篇自动是浅丁香)。
+   ⚠️ 不用 --accent:夜篇那支是糖粉,和夜篇当前那张(桃色签)底色一模一样,挨着它时会糊成一片。
+   几何(e2e/tab-drop-indicator-probe.mjs TD3/TD6 钉着):
+     · 缝宽 3px = 上面纸片的 margin-right(safari 档 .tabbar 的 gap 是 0)。改那个 margin 要一起改这里的 1.5px。
+     · 盒子 15×36,从轨底线起算:普通纸片 27px 高,三角在它顶上的 9px 里;轨实测 38px,不出轨不被裁。
+     · 当前那张抬了 4px(translate),bottom 补 -4px,和别处同一根底线、同一个高度。
+     · z-index 3:三角会伸到两侧纸片的顶角上方,要压在后面的兄弟上面。 */
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-drop-before,
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-drop-after {
+  z-index: 3;
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-drop-before::after,
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-drop-after::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 15px;
+  height: 36px;
+  pointer-events: none;
+  background: var(--sz-ink);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 36'%3E%3Cpath d='M0 0.5L0 9.5L5 5ZM15 0.5L15 9.5L10 5Z'/%3E%3Crect x='6.5' y='1' width='2' height='35'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 15 36'%3E%3Cpath d='M0 0.5L0 9.5L5 5ZM15 0.5L15 9.5L10 5Z'/%3E%3Crect x='6.5' y='1' width='2' height='35'/%3E%3C/svg%3E") no-repeat 0 0 / 100% 100%;
+}
+/* 盒子中线 = 纸片墨边外 1px 再往外半个缝(1.5px),减去半个盒宽(7.5px)。 */
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-drop-before::after {
+  left: calc(-1px - 1.5px - 7.5px);
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-drop-after::after {
+  right: calc(-1px - 1.5px - 7.5px);
+}
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-active.is-drop-before::after,
+:root[data-skin='shouzhang'][data-tabstyle='safari'] .tab.is-active.is-drop-after::after {
+  bottom: -4px;
+}
+
+/* ═══ 文档 / 排期 / 其余 ═══════════════════════════════════════
+   夜篇的覆盖手写在各节里(不进下面那段生成的糖果段 —— 那段只管 token 和自动抽的贴纸深字)。 */
+/* ── ① 编辑器里的 md 预览(代码 tab 打开 .md):和聊天同一套物件(便签引用 / 马克笔标题 / 剪刀分隔线 /
+      墨线表格代码块),再加三样 —— h1 是一截胶带页眉、有序列表是墨线圆圈序号、任务清单是墨线小方框。
+      只管「跟随皮」那档:用户点了固定纸(data-md-theme=light|dark)就是不要跟皮,不碰。
+      夜篇:墨线是浅丁香,压在亮黄胶带 / 亮粉方框上看不清,那两处的字和对勾改用底色(深)。
+      方案视图(.planview__doc)和工具详情里渲染的 md(.tooldetail__md)也套这一整段,
+      所以作用域写成 :is(md 预览, .planview__doc, .tooldetail__md).markdown-body —— 三处共用一份,别拆开复制。 */
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  blockquote {
+  position: relative;
+  margin-left: 0;
+  margin-right: 0;
+  padding: 8px 14px 8px 20px;
+  border-left: 0;
+  border-radius: 2px;
+  background: var(--sz-butter);
+  color: var(--text);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  blockquote::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--sz-peach-d) 90%, transparent) 0 3px,
+    color-mix(in srgb, #fff 45%, transparent) 3px 4.5px
+  );
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h1,
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h2,
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h3 {
+  width: fit-content;
+  padding: 0 4px;
+  border-bottom: 0;
+}
+/* 一级标题居中,当文档标题用:全文只有一个 h1 才居中,两个以上都不居中(:only-of-type,
+   h1 都是 .mdview-zoom / 容器下的同层兄弟;引用块、列表里的 h1 不算进来);h2 起照常靠左。h1 是 fit-content 的胶带,
+   靠左右 auto 外边距居中,text-align 管折行时每行居中。只改左右,上下外边距不动。 */
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h1:only-of-type {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h1 {
+  background: linear-gradient(
+    transparent 58%,
+    color-mix(in srgb, var(--sz-butter-d) 75%, transparent) 58% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h2 {
+  background: linear-gradient(
+    transparent 55%,
+    color-mix(in srgb, var(--sz-peach-d) 60%, transparent) 55% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h3 {
+  background: linear-gradient(
+    transparent 55%,
+    color-mix(in srgb, var(--sz-cyan-d) 60%, transparent) 55% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  strong {
+  padding: 0 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: linear-gradient(
+    transparent 58%,
+    color-mix(in srgb, var(--sz-peach-d) 65%, transparent) 58% 94%,
+    transparent 94%
+  );
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  hr {
+  position: relative;
+  height: 0;
+  margin: 22px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  border-top: 1.5px dashed color-mix(in srgb, var(--sz-ink) 45%, transparent);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  hr::before {
+  content: '✂';
+  position: absolute;
+  left: 8px;
+  top: -11px;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--sz-ink);
+  background: var(--panel);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  :not(pre)
+  > code {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  pre {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  border-radius: var(--r-md);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  table {
+  width: max-content;
+  max-width: 100%;
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  border-radius: var(--r-md);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  table
+  tr {
+  background: transparent;
+  border: 0;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  th,
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  td {
+  border: 0;
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  tr
+  > :last-child {
+  border-right: 0;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  tbody
+  tr:last-child
+  > * {
+  border-bottom: 0;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  th {
+  background: var(--sz-butter);
+  border-bottom-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'][data-theme='dark']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  pre {
+  --sz-ink: #7cc8ff;
+}
+:root[data-skin='shouzhang'][data-theme='dark']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  table {
+  --sz-ink: #ffe066;
+}
+:root[data-skin='shouzhang'][data-theme='dark']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  th {
+  background: color-mix(in srgb, #ffe066 16%, var(--sz-card));
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h1 {
+  margin-top: 6px;
+  padding: 5px 22px 4px;
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--sz-butter-d) 85%, transparent) 0 4px,
+    color-mix(in srgb, #fff 45%, transparent) 4px 5.6px
+  );
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-weight: 400;
+  letter-spacing: 1px;
+  transform: rotate(-1deg);
+  transform-origin: 0 100%;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    calc(100% - 5px) 25%,
+    100% 50%,
+    calc(100% - 5px) 75%,
+    100% 100%,
+    0 100%,
+    5px 75%,
+    0 50%,
+    5px 25%
+  );
+}
+
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  ol {
+  list-style: none;
+  padding-left: 2em;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  ol
+  > li {
+  position: relative;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  ol
+  > li::marker {
+  content: none;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  ol
+  > li::before {
+  content: counter(list-item);
+  position: absolute;
+  left: -2em;
+  top: 0.22em;
+  box-sizing: border-box;
+  min-width: calc(1.35em + 2.4px);
+  height: calc(1.35em + 2.4px);
+  padding: 0 0.2em;
+  border: 1.2px solid var(--sz-ink);
+  border-radius: 999px;
+  background: var(--sz-card);
+  font-size: 0.78em;
+  line-height: 1.35em;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--sz-ink);
+}
+/* 任务框 = 「文档式」一种画法,聊天气泡(.md)/ md 预览 / 待办备注(②,伪元素版)三处同一套:15px 墨线方框,勾上 = 桃色底 + mask 墨勾。
+   box-shadow: none 必须写 —— 全局那条 input[type=checkbox](设置页控件)的墨环是 inset 阴影,不摘掉就叠在
+   1.2px 边框内侧成了双圈(预览这边原先就是这样)。位置(margin)两处各自不同:预览是这里的 -1.5em,聊天在 ⑨ 那节。 */
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  input[type='checkbox'] {
+  margin: 0 0.45em 0 -1.5em;
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  input[type='checkbox'],
+:root[data-skin='shouzhang'] .md li.task-list-item > input[type='checkbox'] {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 15px;
+  height: 15px;
+  vertical-align: -2px;
+  border: 1.2px solid var(--sz-ink);
+  border-radius: 3px;
+  box-shadow: none;
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  input[type='checkbox']:checked,
+:root[data-skin='shouzhang'] .md li.task-list-item > input[type='checkbox']:checked {
+  background: var(--sz-peach-d);
+}
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  input[type='checkbox']:checked::after,
+:root[data-skin='shouzhang'] .md li.task-list-item > input[type='checkbox']:checked::after,
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body li[role='checkbox'][aria-checked='true']::after {
+  content: '';
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--sz-ink);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%3E%3Cpath%20d%3D'M3.5%208.5l3%203%206-7'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2.2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%2F%3E%3C%2Fsvg%3E")
+    center / 12px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2016%2016'%3E%3Cpath%20d%3D'M3.5%208.5l3%203%206-7'%20fill%3D'none'%20stroke%3D'%23000'%20stroke-width%3D'2.2'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%2F%3E%3C%2Fsvg%3E")
+    center / 12px no-repeat;
+}
+/* 夜篇:墨线是浅丁香色,压在亮粉 / 亮黄上看不清 —— 胶带上的字和涂色方框里的对勾改用底色(深) */
+:root[data-skin='shouzhang'][data-theme='dark']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  h1 {
+  color: var(--bg);
+}
+:root[data-skin='shouzhang'][data-theme='dark']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  input[type='checkbox']:checked::after,
+:root[data-skin='shouzhang'][data-theme='dark'] .md li.task-list-item > input[type='checkbox']:checked::after,
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-note .mdxeditor .tv-mdx-body li[role='checkbox'][aria-checked='true']::after {
+  background: var(--bg);
+}
+/* ── ② 待办备注(MDXEditor,边写边看):同一套,少一样胶带页眉(备注里没有 h1)。
+      引用里的 <p> 自带 10px 上下外边距,便签内边距收掉,不然一句话的便签有三行高。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body blockquote {
+  position: relative;
+  margin-left: 0;
+  margin-right: 0;
+  padding: 8px 14px 8px 20px;
+  border-left: 0;
+  border-radius: 2px;
+  background: var(--sz-butter);
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body blockquote::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--sz-peach-d) 90%, transparent) 0 3px,
+    color-mix(in srgb, #fff 45%, transparent) 3px 4.5px
+  );
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body h1,
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body h2,
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body h3 {
+  width: fit-content;
+  padding: 0 4px;
+  border-bottom: 0;
+}
+/* 一级标题居中(和 md 预览 / 助手气泡同一写法:只有一个 h1 才居中)。这里是可编辑的 Lexical,
+   空 h1 时光标落在正中 —— 认过的代价。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body h1:only-of-type {
+  margin-left: auto;
+  margin-right: auto;
+  text-align: center;
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body h1 {
+  background: linear-gradient(
+    transparent 58%,
+    color-mix(in srgb, var(--sz-butter-d) 75%, transparent) 58% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body h2 {
+  background: linear-gradient(
+    transparent 55%,
+    color-mix(in srgb, var(--sz-peach-d) 60%, transparent) 55% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body h3 {
+  background: linear-gradient(
+    transparent 55%,
+    color-mix(in srgb, var(--sz-cyan-d) 60%, transparent) 55% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body strong {
+  padding: 0 1px;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  background: linear-gradient(
+    transparent 58%,
+    color-mix(in srgb, var(--sz-peach-d) 65%, transparent) 58% 94%,
+    transparent 94%
+  );
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body hr {
+  position: relative;
+  height: 0;
+  margin: 22px 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  overflow: visible;
+  border-top: 1.5px dashed color-mix(in srgb, var(--sz-ink) 45%, transparent);
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body hr::before {
+  content: '✂';
+  position: absolute;
+  left: 8px;
+  top: -11px;
+  padding: 0 4px;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--sz-ink);
+  background: var(--panel);
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body :not(pre) > code {
+  background: var(--panel-alt);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+}
+/* 备注的代码块是 CodeMirror,DOM 里没有 <pre>:卡和墨线画在它的外壳上(基座那段「备注代码块」把
+   CodeMirror 自己的白底 / 行号槽清成了透明)。pre 留着是给万一换成只读渲染的那一天。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body :is(pre, [class*='_codeMirrorWrapper_']) {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  border-radius: var(--r-md);
+}
+/* 表格:MDXEditor 的表格编辑器外面还套着一圈「编辑把手」—— 顶上一行列把手(thead)、左边一列行把手、
+   右边加列 / 底下加行(tfoot),它们**也是 th/td**(带 data-tool-cell,thead/tfoot 里的不全带)。墨线框和奶白卡
+   要是画在 <table> 上、th 一律涂黄,把手会被一起框进去涂成一片黄。
+   所以 table 本身透明无框,墨线 / 底色只画在「真格子」= tbody 里不带 data-tool-cell 的那些上,外圈四条边
+   各由首末行、首末列的格子出。只读时(没有把手)首个真格子就是 :first-child,两种情况都认。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body table {
+  width: max-content;
+  max-width: 100%;
+  background: transparent;
+  border: 0;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body table tr {
+  background: transparent;
+  border: 0;
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body table :is(th, td) {
+  background: transparent;
+  border: 0;
+}
+/* 加行 / 加列按钮库里自带 `background: var(--baseBase)`(= 面板色),以前落在涂黄的把手格上看不出,
+   把手格透明后露成两块发灰的方块;悬停时库给的 --baseBg 底色留着。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body table
+  :is([class*='_addRowButton_'], [class*='_addColumnButton_']):not(:hover, :active, [data-state='on']) {
+  background-color: transparent;
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body tbody > tr > :is(th, td):not([data-tool-cell]) {
+  background: var(--sz-card);
+  border-right: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+}
+:root[data-skin='shouzhang']
+  .tv-note
+  .mdxeditor
+  .tv-mdx-body
+  tbody
+  > tr
+  > :is(th, td):not([data-tool-cell]):is(:first-child, [data-tool-cell] + *) {
+  border-left: 1px solid var(--sz-ink);
+}
+:root[data-skin='shouzhang']
+  .tv-note
+  .mdxeditor
+  .tv-mdx-body
+  tbody
+  > tr
+  > :is(th, td):not([data-tool-cell]):is(:last-child, :has(+ [data-tool-cell])) {
+  border-right-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body tbody > tr:first-child > :is(th, td):not([data-tool-cell]) {
+  border-top: 1px solid var(--sz-ink);
+  border-bottom-color: var(--sz-ink);
+  background: var(--sz-butter);
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body tbody > tr:last-child > :is(th, td):not([data-tool-cell]) {
+  border-bottom-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang']
+  .tv-note
+  .mdxeditor
+  .tv-mdx-body
+  tbody
+  > tr:first-child
+  > :is(th, td):not([data-tool-cell]):is(:first-child, [data-tool-cell] + *) {
+  border-top-left-radius: var(--r-md);
+}
+:root[data-skin='shouzhang']
+  .tv-note
+  .mdxeditor
+  .tv-mdx-body
+  tbody
+  > tr:first-child
+  > :is(th, td):not([data-tool-cell]):is(:last-child, :has(+ [data-tool-cell])) {
+  border-top-right-radius: var(--r-md);
+}
+:root[data-skin='shouzhang']
+  .tv-note
+  .mdxeditor
+  .tv-mdx-body
+  tbody
+  > tr:last-child
+  > :is(th, td):not([data-tool-cell]):is(:first-child, [data-tool-cell] + *) {
+  border-bottom-left-radius: var(--r-md);
+}
+:root[data-skin='shouzhang']
+  .tv-note
+  .mdxeditor
+  .tv-mdx-body
+  tbody
+  > tr:last-child
+  > :is(th, td):not([data-tool-cell]):is(:last-child, :has(+ [data-tool-cell])) {
+  border-bottom-right-radius: var(--r-md);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-note .mdxeditor .tv-mdx-body :is(pre, [class*='_codeMirrorWrapper_']) {
+  --sz-ink: #7cc8ff;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-note .mdxeditor .tv-mdx-body table {
+  --sz-ink: #ffe066;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-note .mdxeditor .tv-mdx-body tbody > tr:first-child > :is(th, td):not([data-tool-cell]) {
+  background: color-mix(in srgb, #ffe066 16%, var(--sz-card));
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body blockquote {
+  margin: 12px 0;
+  padding: 0 14px 0 20px;
+}
+
+/* 有序列表圆圈序号:备注 + 聊天气泡(.md)共用这一段,md 预览在「文档 / 排期 / 其余」① 里有逐字相同的一份。
+   两位数起圈撑成胶囊:border-box + min-width = 圆的直径,左右各让 0.2em —— 一位数够不着 min-width 仍是正圆,
+   「10」只宽出零点几 px,三位数才明显变长。圆半径 999px 让它在两种形状下都对。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body ol,
+:root[data-skin='shouzhang'] .md ol {
+  list-style: none; /* 缩进不另给:跟着各处 ul 的基座值走(聊天 20px、备注 24px),有序/无序的字起点才对得齐 */
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body ol > li,
+:root[data-skin='shouzhang'] .md ol > li {
+  position: relative;
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body ol > li::marker,
+:root[data-skin='shouzhang'] .md ol > li::marker {
+  content: none;
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body ol > li::before,
+:root[data-skin='shouzhang'] .md ol > li::before {
+  content: counter(list-item);
+  position: absolute;
+  left: -2em;
+  top: 0.22em;
+  box-sizing: border-box;
+  min-width: calc(1.35em + 2.4px);
+  height: calc(1.35em + 2.4px);
+  padding: 0 0.2em;
+  border: 1.2px solid var(--sz-ink);
+  border-radius: 999px;
+  background: var(--sz-card);
+  font-size: 0.78em;
+  line-height: 1.35em;
+  text-align: center;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--sz-ink);
+}
+/* 无序圆点跟字同色,和聊天 / md 预览一致。基座 styles.css 给备注的圆点上了 --accent(陶土),
+   只在这套皮里拉回来,别的皮不动。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body li::marker {
+  color: inherit;
+}
+/* 任务框:Lexical 的任务项不是 <input>,是 li 的 ::before(框)+ ::after(勾)。画法和聊天 / 预览同一套(见 ① 末尾那段):
+   框 15px(库给的是 16px、content-box 外再加边),勾不用库那个「边框 L 转 45°」,换成同一张 mask 墨勾 ——
+   共用的 mask 规则写在 ① 里,这里只把 ::after 摆回框的位置(那条规则的 100% 宽高在这里会量 li,不是框)。 */
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body li[role='checkbox']::before {
+  box-sizing: border-box;
+  width: 15px;
+  height: 15px;
+  top: 0.34em;
+  border: 1.2px solid var(--sz-ink);
+  border-radius: 3px;
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body li[role='checkbox'][aria-checked='true']::before {
+  background: var(--sz-peach-d);
+  border-color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body li[role='checkbox'][aria-checked='true']::after {
+  top: 0.34em;
+  left: 0;
+  right: auto;
+  width: 15px;
+  height: 15px;
+  border: 0;
+  transform: none;
+}
+/* ── ③ 日时间轴:块是马克笔涂出来的(不规则圆角、没有阴影),待对账 = 一截黄胶带,计划 = 铅笔虚线框,
+      此刻 = 红笔一道 + 手写红签,整点数字和日期用手写体。
+      夜篇:黄胶带是亮色,上面的字改用底色(深)。 */
+:root[data-skin='shouzhang'] .tc .tc-hr > span {
+  top: -9px;
+  padding-left: 6px;
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 12.5px;
+  line-height: 18px;
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .tc .tc-day {
+  padding: 0 4px;
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 17px;
+  font-weight: 400;
+  background: linear-gradient(
+    transparent 55%,
+    color-mix(in srgb, var(--sz-peach-d) 60%, transparent) 55% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang'] .tc .tc-day em {
+  font-family: var(--font-ui);
+}
+:root[data-skin='shouzhang'] .tc .tc-a.k-selena {
+  background: var(--sz-lav);
+}
+:root[data-skin='shouzhang'] .tc .tc-a.k-browser {
+  background: var(--sz-cyan);
+}
+:root[data-skin='shouzhang'] .tc .tc-a.k-app {
+  background: var(--sz-mint);
+}
+:root[data-skin='shouzhang'] .tc .tc-hr {
+  height: 0;
+  background: none;
+  border-top: 1px dashed color-mix(in srgb, var(--sz-ink) 20%, transparent);
+}
+:root[data-skin='shouzhang'] .tc .tc-a {
+  box-shadow: none;
+  border-radius: 2px 7px 3px 6px / 6px 2px 7px 3px;
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .tc .tc-b {
+  border-radius: 3px 10px 4px 9px / 9px 3px 10px 4px;
+  box-shadow: none;
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'] .tc .tc-b:hover,
+:root[data-skin='shouzhang'] .tc .tc-b.is-linked {
+  background: color-mix(in srgb, var(--sz-peach-d) 55%, var(--sz-peach));
+}
+:root[data-skin='shouzhang'] .tc .tc-b.is-meet {
+  background: var(--sz-lav);
+}
+:root[data-skin='shouzhang'] .tc .tc-b.is-run {
+  background: linear-gradient(180deg, var(--sz-peach) 60%, transparent);
+}
+:root[data-skin='shouzhang'] .tc .tc-b.is-plan {
+  background: transparent;
+  border: 1.5px dashed color-mix(in srgb, var(--sz-ink) 36%, transparent);
+  color: var(--muted);
+}
+:root[data-skin='shouzhang'] .tc .tc-b.is-pend {
+  border-radius: 1px;
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--sz-butter-d) 85%, transparent) 0 4px,
+    color-mix(in srgb, #fff 45%, transparent) 4px 5.6px
+  );
+}
+:root[data-skin='shouzhang'] .tc .tc-b.is-pend b {
+  color: var(--sz-ink);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .tc .tc-b.is-pend,
+:root[data-skin='shouzhang'][data-theme='dark'] .tc .tc-b.is-pend b,
+:root[data-skin='shouzhang'][data-theme='dark'] .tc .tc-b.is-pend em,
+:root[data-skin='shouzhang'][data-theme='dark'] .tc .tc-b.is-pend .tc-l2 {
+  color: var(--bg);
+}
+:root[data-skin='shouzhang'] .tc .tc-sw.is-done {
+  background: var(--sz-peach-d);
+}
+:root[data-skin='shouzhang'] .tc .tc-sw.is-pend {
+  background: repeating-linear-gradient(
+    45deg,
+    color-mix(in srgb, var(--sz-butter-d) 85%, transparent) 0 4px,
+    color-mix(in srgb, #fff 45%, transparent) 4px 5.6px
+  );
+}
+:root[data-skin='shouzhang'] .tc .tc-now {
+  height: 0;
+  margin-top: -1px;
+  background: none;
+  border-top: 2px solid var(--err);
+  border-radius: 2px;
+  transform: rotate(-0.3deg);
+  transform-origin: 0 50%;
+}
+:root[data-skin='shouzhang'] .tc .tc-now > span {
+  top: -12px;
+  left: 1px;
+  padding: 0 7px;
+  border: 1px solid var(--err);
+  border-radius: 2px;
+  background: var(--sz-card);
+  color: var(--err);
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 19px;
+  transform: rotate(-3deg);
+}
+/* ── ④ 排期看板的卡:奶白 + 墨线,软阴影撤掉;项目色从贴边的一道改成卡里面一条短签(贴边的色条和
+      墨线圆角打架),所以左内边距让到 15px。悬停 / 同一条的另一半 = 2px 硬影抬起。跨天续的那张虚线框。 */
+:root[data-skin='shouzhang'] .tp-board .tp-card {
+  --tp-card-ring: 0 0 0 0 transparent;
+  box-shadow: none;
+  border: 1px solid var(--sz-ink);
+  border-radius: var(--r-md);
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .tp-board .tp-card {
+  padding-left: 15px;
+}
+:root[data-skin='shouzhang'] .tp-board .tp-card::before {
+  left: 5px;
+  top: 7px;
+  bottom: 7px;
+  width: 4px;
+  border-radius: 2px 3px 2px 3px;
+}
+:root[data-skin='shouzhang'] .tp-board .tp-card.is-cont::before {
+  top: 7px;
+  bottom: 7px;
+}
+:root[data-skin='shouzhang'] .tp-board .tp-card:hover,
+:root[data-skin='shouzhang'] .tp-board .tp-card.is-sib {
+  box-shadow: 2px 2px 0 var(--sz-ink);
+  transform: translate(-1px, -1px);
+}
+:root[data-skin='shouzhang'] .tp-board .tp-card.is-cont {
+  background: color-mix(in srgb, var(--pc, var(--muted)) 8%, var(--sz-card));
+  border-style: dashed;
+}
+:root[data-skin='shouzhang'] .tp-board .tp-day__h b {
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 16px;
+  font-weight: 400;
+}
+/* ── ⑤ 负载条 = 打卡格:一格一小时,格子画到当天容量为止,超出的部分伸到格子外面(红斜纹)。
+      一小时多宽 CSS 自己算不出来(条的比例尺每天不一样),由 CapBar 写两个变量:
+      --cap-w 容量在条上的位置、--cap-hr 一小时占容量的百分比(task-sched-ui.tsx)。
+      清单页分节头上那条细的(.is-thin)是同一个组件,高度 10px —— 再矮格线就糊成一片。
+      容量线(.tp-cap__line)不要了:格子的右边框就是它。 */
+:root[data-skin='shouzhang'] .tp-cap {
+  height: 13px;
+  border-radius: 2px;
+  background: transparent;
+  isolation: isolate;
+}
+:root[data-skin='shouzhang'] .tp-cap.is-thin {
+  height: 10px;
+}
+:root[data-skin='shouzhang'] .tp-board .tp-cap {
+  margin-bottom: 8px;
+}
+:root[data-skin='shouzhang'] .tp-cap > i {
+  border-radius: 0;
+  margin-left: 0;
+}
+:root[data-skin='shouzhang'] .tp-cap > i.m {
+  background: var(--sz-lav-d);
+}
+:root[data-skin='shouzhang'] .tp-cap > i.r {
+  background: color-mix(in srgb, var(--sz-lav-d) 45%, transparent);
+}
+:root[data-skin='shouzhang'] .tp-cap > i.t {
+  opacity: 0.78;
+}
+:root[data-skin='shouzhang'] .tp-cap > i.ov {
+  border-radius: 0 2px 2px 0;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--err) 0 2.5px,
+    color-mix(in srgb, var(--err) 30%, transparent) 2.5px 5px
+  );
+}
+:root[data-skin='shouzhang'] .tp-cap::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--cap-w, 100%);
+  z-index: -1;
+  border-radius: 2px;
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .tp-cap::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: var(--cap-w, 100%);
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px solid var(--sz-ink);
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(var(--cap-hr, 200%) - 1px),
+    var(--sz-ink) calc(var(--cap-hr, 200%) - 1px) var(--cap-hr, 200%)
+  );
+  /* 百分比按 border-box 算:--cap-hr 是「一小时占容量宽」,容量宽就是这只盒子的外沿 */
+  background-origin: border-box;
+}
+:root[data-skin='shouzhang'] .tp-cap__line {
+  display: none;
+}
+/* 夜篇:薰衣草是亮色,浅色格线压在上面看不见 —— 会议 / 留出往底色里压一半 */
+:root[data-skin='shouzhang'][data-theme='dark'] .tp-cap > i.m {
+  background: color-mix(in srgb, var(--sz-lav-d) 50%, var(--bg));
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .tp-cap > i.r {
+  background: color-mix(in srgb, var(--sz-lav-d) 24%, var(--bg));
+}
+/* ── ⑥ 待办页的羽毛笔悬浮钮:圆贴纸(奶白 + 墨线 + 2px 硬影),和聊天区「回到最新」同一套。 */
+:root[data-skin='shouzhang'] .tp-fab.tp-glass {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  box-shadow: 2px 2px 0 var(--sz-ink);
+  backdrop-filter: none;
+}
+/* ── ⑦ 键帽:说明性的那批(前缀、Esc、翻页键、各处底栏)从基座的灰底改成奶白 + 墨线。
+      能按的(.kbd--live)和按下的(.kbd--on)在上面已经是桃色 + 墨线,不动 —— 于是只差一个底色:
+      桃 = 现在能按,奶白 = 说明。 */
+:root[data-skin='shouzhang'] .kbd:not(.kbd--live):not(.kbd--on) {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  color: var(--text);
+}
+/* 排期看板左下角那行按键提示用的是裸 <kbd>(.tp-keys),不带 .kbd 类 —— 同样是说明性的,跟上面一个样。
+   它比 .kbd 小一号(10px、无上下 padding),描了边之后两行键帽上下只差 1px,行距放开一点。 */
+:root[data-skin='shouzhang'] .tp-keys kbd {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .tp-keys {
+  line-height: 2;
+}
+/* ── ⑧ 项目工具条:常驻的一条,不往上堆墨线框。引擎 / 分支去掉灰底变纯文字;「运行」按钮是能点的
+      动作,留一圈墨色虚线;悬停才出实线框。 */
+:root[data-skin='shouzhang'] .projbar__engine,
+:root[data-skin='shouzhang'] .projbar__status {
+  background: transparent;
+  border-color: transparent;
+}
+:root[data-skin='shouzhang'] .projbar__btn {
+  background: transparent;
+  border: 1px dashed color-mix(in srgb, var(--sz-ink) 55%, transparent);
+  border-radius: 999px;
+}
+:root[data-skin='shouzhang'] .projbar__engine:hover,
+:root[data-skin='shouzhang'] .projbar__status:hover,
+:root[data-skin='shouzhang'] .projbar__btn:hover {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+}
+/* ── ⑨ 气泡里的任务清单(- [x]):去掉圆点,勾选框坐到圆点的位置。框带 disabled(只读展示),
+      会吃到上面「禁用控件 50% 透明」—— 这里它不是一个被禁用的控件,拉回不透明。勾掉的条目变淡划线。 */
+:root[data-skin='shouzhang'] .md li.task-list-item {
+  list-style: none;
+}
+/* 框 15px + 右 6px - 左 21px = 0:字的起点和普通列表项对齐(13px 那版是 13 + 7 - 20)。 */
+:root[data-skin='shouzhang'] .md li.task-list-item > input[type='checkbox'] {
+  margin: 0 6px 0 -21px;
+  opacity: 1;
+  cursor: default;
+}
+/* 勾掉的条目「变淡 + 墨色划线」三处一致:md 预览原先什么都不做,备注是库默认的正文色细划线。 */
+:root[data-skin='shouzhang']
+  :is(.editor__mdzoom:not([data-md-theme='light'], [data-md-theme='dark']) .editor__mdview, .planview__doc, .tooldetail__md).markdown-body
+  li.task-list-item:has(> input:checked),
+:root[data-skin='shouzhang'] .tv-note .mdxeditor .tv-mdx-body li[role='checkbox'][aria-checked='true'],
+:root[data-skin='shouzhang'] .md li.task-list-item:has(> input:checked) {
+  color: var(--muted);
+  text-decoration: line-through;
+  text-decoration-thickness: 1.5px;
+  text-decoration-color: color-mix(in srgb, var(--sz-ink) 55%, transparent);
+}
+/* ── ⑩ 时间线上的两种系统卡,和提醒贴纸拉开层级:提醒(实线贴纸)> 拦截(墨色虚线框)> 小结(无框)。
+      小结本来就是旁注,去掉框变成一行手写体。 */
+:root[data-skin='shouzhang'] .msg--summary {
+  background: none;
+  border: 0;
+  padding-left: 2px;
+  padding-right: 2px;
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 14px;
+}
+:root[data-skin='shouzhang'] .noticeguard {
+  border: 1.5px dashed var(--sz-ink);
+  background: transparent;
+}
+:root[data-skin='shouzhang'] .noticeguard__bar {
+  background: transparent;
+  border-bottom: 1px dashed color-mix(in srgb, var(--sz-ink) 40%, transparent);
+}
+:root[data-skin='shouzhang'] .noticeguard__kind {
+  color: var(--sz-ink);
+  font-weight: 700;
+}
+/* ── ⑪ 待办的状态用笔迹说:做完 = 一笔略抖的手绘划线(横向拉到文字宽度、两头各探出 4px;线宽不跟着拉),
+      逾期的日期 = 红笔圈两圈(和看板「圈今天」同一个画法)。圈往外探,所以日期让出左右边距。
+      夜篇划线换浅丁香(data URL 里吃不到变量,只能换一张)。 */
+:root[data-skin='shouzhang'] .tv-card.is-done .tv-title {
+  text-decoration: none;
+  padding: 0 4px;
+  margin: 0 -4px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.4C18 1.2 34 4.8 52 2.8S84 1.6 100 3.2' fill='none' stroke='%232a211d' stroke-width='1.4' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E")
+    no-repeat 0 56% / 100% 6px;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-card.is-done .tv-title {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.4C18 1.2 34 4.8 52 2.8S84 1.6 100 3.2' fill='none' stroke='%23bfb9d8' stroke-width='1.4' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'] .tv-when.is-over {
+  position: relative;
+  margin: 0 7px 0 8px;
+}
+:root[data-skin='shouzhang'] .tv-when.is-over::before,
+:root[data-skin='shouzhang'] .tv-when.is-over::after {
+  content: '';
+  position: absolute;
+  inset: -4px -7px -4px -8px;
+  border: 1.5px solid var(--err);
+  border-radius: 52% 46% 55% 44% / 58% 46% 56% 42%;
+  transform: rotate(-3deg);
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'] .tv-when.is-over::after {
+  inset: -3px -5px -5px -10px;
+  transform: rotate(2.5deg);
+  opacity: 0.55;
+}
+/* ── ⑫ 历史侧栏:条目之间一条淡虚线(横线本的格),时间用手写体。布局不动,标题宽度不受影响。 */
+:root[data-skin='shouzhang'] .sidebar__list > li + li {
+  border-top: 1px dashed color-mix(in srgb, var(--sz-ink) 24%, transparent);
+}
+:root[data-skin='shouzhang'] .sidebar__item-time {
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 12.5px;
+}
+
+/* ═══ 划选 / 灯箱 / 逐块 diff / 本轮文件 ═══════════════════════════
+   和上一段一样:夜篇的手写覆盖紧跟在昼篇规则后面,放在生成的夜篇糖果段之前。 */
+
+/* ── ① 划选 = 薄荷荧光笔。基座和其余皮都没写 ::selection(系统蓝)。桃色被我的气泡占了、
+      黄色被 ⌘F 当前匹配(#f2d58a)占了,所以用薄荷;字色不动。Monaco / 终端的选区各有自己的 token,不受影响。 */
+:root[data-skin='shouzhang'] ::selection {
+  background: color-mix(in srgb, var(--sz-mint-d) 72%, transparent);
+  color: inherit;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] ::selection {
+  background: color-mix(in srgb, var(--sz-mint-d) 40%, transparent);
+}
+
+/* ── ② 图片灯箱:只换关闭键(照片本身和黑底不动)= 墨线圆贴纸 + 2px 硬影。
+      基座的 :hover 只改黑底深浅,压不过这条,所以悬停另给一张黄油底。 */
+:root[data-skin='shouzhang'] .lightbox__close {
+  background: var(--sz-card);
+  color: var(--sz-ink);
+  border: 1px solid var(--sz-ink);
+  box-shadow: 2px 2px 0 var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .lightbox__close:hover {
+  background: var(--sz-butter);
+}
+
+/* ── ③ 逐块看这一轮的 diff(.turndiff)= 索引贴 + 胶带文件头 + 红笔批改。
+      左边每个文件一张索引贴,左边色条按状态(新增薄荷 / 修改黄油 / 删除玫瑰);文件名贴一截黄胶带。
+      增删行撤掉红绿整行底:删 = 一笔朱砂手绘划线 + 字变淡,加 = 下半截薄荷马克笔;行首 −/+ 加粗留着
+      (代价已知:长 diff 扫一眼找改动比整行底色慢)。划线同「文档 / 排期 / 其余」⑪ 的笔法,横向拉到字宽、线宽不跟着拉。
+      夜篇:胶带是亮黄,--sz-ink(浅丁香)落上去看不见,字换 --bg;data URL 吃不到变量,划线换一张。 */
+:root[data-skin='shouzhang'] .turndiff__index {
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .turndiff__indexrow {
+  margin: 0 0 4px;
+  border: 1px solid var(--sz-ink);
+  border-left-width: 5px;
+  border-left-color: var(--sz-butter-d);
+  border-radius: 2px 7px 7px 2px;
+  background: var(--sz-card);
+}
+:root[data-skin='shouzhang'] .turndiff__indexrow:has(.turndiff__st--A) {
+  border-left-color: var(--sz-mint-d);
+}
+:root[data-skin='shouzhang'] .turndiff__indexrow:has(.turndiff__st--D) {
+  border-left-color: var(--sz-rose-d);
+}
+:root[data-skin='shouzhang'] .turndiff__filehead {
+  background: var(--panel);
+}
+:root[data-skin='shouzhang'] .turndiff__path {
+  padding: 2px 12px;
+  background: var(--sz-tape-butter);
+  color: var(--sz-ink);
+  font-weight: 600;
+  transform: rotate(-1deg);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .turndiff__path {
+  color: var(--bg);
+}
+:root[data-skin='shouzhang'] .turndiff__lines .diffrow--del,
+:root[data-skin='shouzhang'] .turndiff__lines .diffrow--add {
+  background-color: transparent;
+}
+:root[data-skin='shouzhang'] .turndiff__lines .diffrow--del .diffrow__text {
+  flex: 0 1 auto;
+  color: var(--muted);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.4C18 1.2 34 4.8 52 2.8S84 1.6 100 3.2' fill='none' stroke='%23c4473b' stroke-width='1.6' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E")
+    no-repeat 0 55% / 100% 7px;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .turndiff__lines .diffrow--del .diffrow__text {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 6' preserveAspectRatio='none'%3E%3Cpath d='M0 3.4C18 1.2 34 4.8 52 2.8S84 1.6 100 3.2' fill='none' stroke='%23ff8a80' stroke-width='1.6' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'] .turndiff__lines .diffrow--del .diffrow__sign {
+  color: #c4473b;
+  opacity: 1;
+  font-weight: 700;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .turndiff__lines .diffrow--del .diffrow__sign {
+  color: var(--err);
+}
+:root[data-skin='shouzhang'] .turndiff__lines .diffrow--add .diffrow__text {
+  flex: 0 1 auto;
+  color: var(--text);
+  background: linear-gradient(transparent 52%, color-mix(in srgb, var(--sz-mint-d) 75%, transparent) 52% 92%, transparent 92%);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .turndiff__lines .diffrow--add .diffrow__text {
+  background: linear-gradient(transparent 52%, color-mix(in srgb, var(--sz-mint-d) 38%, transparent) 52% 92%, transparent 92%);
+}
+:root[data-skin='shouzhang'] .turndiff__lines .diffrow--add .diffrow__sign {
+  color: var(--ok);
+  opacity: 1;
+  font-weight: 700;
+}
+
+/* ── ④ 本轮文件浮层(回合横条 ⛁ 点开那张)= 左上角夹一枚墨线回形针。外框已经是菜单那族。
+      针探出卡外 16px,所以这张卡的 overflow 放开;只认里面装的是 .turnfiles 的那张 .turnhud__pop。 */
+:root[data-skin='shouzhang'] .turnhud__pop:has(.turnfiles) {
+  overflow: visible;
+}
+:root[data-skin='shouzhang'] .turnhud__pop:has(.turnfiles)::before {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  left: 18px;
+  top: -16px;
+  width: 14px;
+  height: 36px;
+  transform: rotate(8deg);
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 40'%3E%3Cpath d='M11 9v21a4.5 4.5 0 0 1-9 0V7a3 3 0 0 1 6 0v21a1.4 1.4 0 0 1-2.8 0V11' fill='none' stroke='%232a211d' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  pointer-events: none;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .turnhud__pop:has(.turnfiles)::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 40'%3E%3Cpath d='M11 9v21a4.5 4.5 0 0 1-9 0V7a3 3 0 0 1 6 0v21a1.4 1.4 0 0 1-2.8 0V11' fill='none' stroke='%23bfb9d8' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+
+/* ── ⑤ 子代理记录(.subagent__list)= 墨色虚线缝线:基座那根 1px 淡竖线换成一道缝线,同秘书「接着聊」那条。
+      主时间线的工具卡刻意不描墨,这里也不加框。 */
+:root[data-skin='shouzhang'] .subagent__list {
+  border-left: 0;
+  padding-left: 14px;
+  background: repeating-linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--sz-ink) 60%, transparent) 0 5px,
+      transparent 5px 9px
+    )
+    3px 0 / 1.5px 100% no-repeat;
+}
+
+/* ── ⑥ 方案视图 / ⑦ 工具详情里的 md:没有单独的规则 —— 并进了「文档 / 排期 / 其余」① 的 :is() 作用域,和 md 预览共用一份。 */
+
+/* ── ⑧ md 目录(.mdtoc__list)= 目录页:奶白卡 + 墨线 + 3px 硬影,卡顶手写「目录」;
+      一级标题加粗,当前节 = 下半截桃色马克笔(fit-content,只涂字宽)。 */
+:root[data-skin='shouzhang'] .mdtoc__list {
+  padding-top: 10px;
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  border-radius: 4px;
+  box-shadow: 3px 3px 0 var(--sz-ink);
+  backdrop-filter: none;
+}
+:root[data-skin='shouzhang'] .mdtoc__list::before {
+  content: '目录';
+  display: block;
+  margin: 0 6px 4px;
+  padding-bottom: 3px;
+  border-bottom: 1.5px dashed color-mix(in srgb, var(--sz-ink) 45%, transparent);
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 15px;
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .mdtoc__item[data-depth='1'] {
+  font-weight: 600;
+}
+/* ⚠️ `max-width: 100%` 不能省:光写 fit-content 时长标题当了当前项会比卡还宽(nowrap),
+   省略号失效、整条列表横向溢出。点目录项后正文平滑滚动,高亮逐节换人,列表的 scrollWidth
+   就在 223↔426 之间来回跳;展开那一下 enter() 的 scrollIntoView 又会把 scrollLeft 推到 10,
+   溢出消失时被钳回 0 —— 卡里所有东西横跳,卡顶那道虚线最显眼,看着就是「闪」。 */
+:root[data-skin='shouzhang'] .mdtoc__item.is-active {
+  width: fit-content;
+  max-width: 100%;
+  background: linear-gradient(
+    transparent 50%,
+    color-mix(in srgb, var(--sz-peach-d) 70%, transparent) 50% 92%,
+    transparent 92%
+  );
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .mdtoc__item.is-active {
+  background: linear-gradient(
+    transparent 50%,
+    color-mix(in srgb, var(--sz-peach-d) 40%, transparent) 50% 92%,
+    transparent 92%
+  );
+}
+
+/* ── ⑨ 记忆面板(.notes)= 索引卡,只留卡顶一道红线:右边原文落在一张奶白卡上;左边当前项 = 墨线小卡 + 硬影。
+      护眼那轮只留了「去点阵」,所以不画横线。红线是朱砂 #c4473b 写死 —— --sz-seal 只在「完成」章的 ::after
+      里局部定义,不是全局 token,写进 border 简写会让整条声明失效。 */
+:root[data-skin='shouzhang'] .notes__body {
+  background: var(--sz-card);
+  border-top: 2px solid color-mix(in srgb, #c4473b 70%, transparent);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .notes__body {
+  border-top-color: color-mix(in srgb, var(--err) 60%, transparent);
+}
+:root[data-skin='shouzhang'] .notes__item {
+  margin-bottom: 4px;
+  border: 1px solid transparent;
+}
+:root[data-skin='shouzhang'] .notes__item.is-selected {
+  background: var(--sz-card);
+  border-color: var(--sz-ink);
+  box-shadow: 2px 2px 0 var(--sz-ink);
+  font-weight: 600;
+}
+
+/* ── ⑩ 重置券(.rgift__menu .rvsec__g)= 票根:奶油黄 + 墨线,两侧各咬一个半圆缺口,过期时间上面一道撕线。
+      缺口用 mask 挖(真透明,不用猜浮层底色);可 mask 连边框一起挖掉,缺口处没有墨线、像渲染缺了一块 —— 所以再在底色上画一圈墨线环(半径 6→7px,紧贴洞口外沿)。
+      环是背景层,origin 改成 border-box 才和 mask 的圆心(边框外沿)对齐。 */
+:root[data-skin='shouzhang'] .rgift__menu .rvsec__g {
+  position: relative;
+  margin: 6px 0;
+  padding: 9px 14px;
+  border: 1px solid var(--sz-ink);
+  border-radius: 6px;
+  background-color: var(--sz-butter);
+  background-image:
+    radial-gradient(circle at 0 50%, transparent 5.8px, var(--sz-ink) 6.1px, var(--sz-ink) 7px, transparent 7.3px),
+    radial-gradient(circle at 100% 50%, transparent 5.8px, var(--sz-ink) 6.1px, var(--sz-ink) 7px, transparent 7.3px);
+  background-origin: border-box;
+  background-repeat: no-repeat;
+  -webkit-mask:
+    radial-gradient(circle at 0 50%, #0000 6px, #000 6.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, #0000 6px, #000 6.5px) right / 51% 100% no-repeat;
+  mask:
+    radial-gradient(circle at 0 50%, #0000 6px, #000 6.5px) left / 51% 100% no-repeat,
+    radial-gradient(circle at 100% 50%, #0000 6px, #000 6.5px) right / 51% 100% no-repeat;
+}
+:root[data-skin='shouzhang'] .rgift__menu .rvsec__exp {
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1.5px dashed color-mix(in srgb, var(--sz-ink) 55%, transparent);
+}
+
+/* ── ⑪ 用量趋势图(.uzd-tr__chart)= 方格纸:只在图表那一块铺淡青方格(10px 一格、每 5 格一道深线)+ 墨线框。
+      系列色跑过 dataviz 校验,不动。 */
+:root[data-skin='shouzhang'] .uzd-tr__chart {
+  border: 1px solid var(--sz-ink);
+  border-radius: 2px;
+  background-color: var(--sz-card);
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--sz-cyan-d) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--sz-cyan-d) 45%, transparent) 1px, transparent 1px),
+    linear-gradient(color-mix(in srgb, var(--sz-cyan-d) 20%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--sz-cyan-d) 20%, transparent) 1px, transparent 1px);
+  background-size:
+    50px 50px,
+    50px 50px,
+    10px 10px,
+    10px 10px;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .uzd-tr__chart {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--sz-cyan-d) 22%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--sz-cyan-d) 22%, transparent) 1px, transparent 1px),
+    linear-gradient(color-mix(in srgb, var(--sz-cyan-d) 9%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--sz-cyan-d) 9%, transparent) 1px, transparent 1px);
+}
+
+/* ── ⑫ 关标签的撤销浮条(.tabundo)= 墨线 + 3px 硬影,和菜单那族一样;进度条换桃色。 */
+:root[data-skin='shouzhang'] .tabundo {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  box-shadow: 3px 3px 0 var(--sz-ink);
+}
+:root[data-skin='shouzhang'] .tabundo__bar {
+  background: var(--sz-peach-d);
+}
+
+/* ── ⑬ 查找条(.findbar)= 墨线胶囊:奶白 + 墨线 + 2px 硬影,和输入框 / 悬浮钮一套。 */
+:root[data-skin='shouzhang'] .findbar {
+  background: var(--sz-card);
+  border: 1px solid var(--sz-ink);
+  box-shadow: 2px 2px 0 var(--sz-ink);
+}
+
+/* ── ⑭ 空会话页 = 今日页眉 + 天气,写在这一页的右上角:
+      第一行手写「12 月 13 日」+ 桃色星期贴纸,第二行小字天气,右对齐。节点是 chat-views.tsx EmptyState 的
+      .chat__empty-today(基座 display:none)。
+      中轴只放月牙 → Selena → 问候,日期不上中轴(会抢字标的主角位置),放在页角。
+      定位:.chat__empty 的直接父级是滚动层 .chat__body(static),不给它定位的话 absolute 会落到
+      .chat__bodywrap 上,钉死在面板上不跟着滚、内容从底下穿过去;所以只在空会话时把 .chat__body 设成 relative,
+      页角跟着这一页一起滚走。1200 / 820 宽实测都不和中轴的月牙 / 字标 / 灵感 chips 重叠。
+      天气就是下面 .chat__empty-context 那行的同一份 meta,页角里已经有了,那行在本皮下藏掉,不说两遍。
+      没取到天气(断网 / 关了定位)时只剩第一行。 */
+:root[data-skin='shouzhang'] .chat__body:has(> .chat__empty) {
+  position: relative;
+}
+:root[data-skin='shouzhang'] .chat__empty-today {
+  position: absolute;
+  top: 18px;
+  right: 30px;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+  justify-content: end;
+  gap: 5px 8px;
+  margin: 0;
+  font-family: 'shouzhang-xiaolai', 'PingFang SC', 'Noto Sans CJK SC', sans-serif;
+  font-size: 17px;
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .chat__empty-today-date {
+  font-weight: 400;
+}
+:root[data-skin='shouzhang'] .chat__empty-today-wd {
+  padding: 0 6px;
+  border: 1px solid var(--sz-ink);
+  border-radius: 6px;
+  background: var(--sz-peach-d);
+  color: var(--sz-ink);
+  font-size: 12px;
+  rotate: 4deg;
+}
+/* 夜篇的深字不用手写:贴纸实色底 + 墨字,生成脚本会自动抽成 --sz-on-d(夜篇段里)。 */
+:root[data-skin='shouzhang'] .chat__empty-today-wx {
+  grid-column: 1 / -1;
+  justify-self: end;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+:root[data-skin='shouzhang'] .chat__empty-context {
+  display: none;
+}
+
+/* ═══ 夜篇·糖果 ═══════════════════════════════════════════════════════
+   深紫墨底 #1c1a2b + 高彩糖果色。粉彩按低比例混进深底就发灰,黄/橙压暗必成橄榄/棕,
+   所以有三条规矩:
+     ① 大面积底只用干净色相(粉/紫/蓝/薄荷/玫瑰)混 30% 进底;黄只当线和字,不当大块底;
+     ② 物件的「墨线」不再是一支灰,每类物件描自己的糖果色(我的气泡粉、助手蓝、工具薄荷…);
+     ③ 贴纸(--sz-*-d 实色底)上的字换深字 --sz-on-d,规则从昼篇自动抽(同底 + 墨字的那些)。
+   Monaco 当前行 / diff 的 α 是直接给的(8% / 10% / 字级再叠 12%),不是按昼篇那样解提亮比:
+   深底亮度 ~0.02,解出来只有 ~5%,看不见。
+
+   ⚠️ 根块里的颜色是**按对比度联动解出来的**。别单独手改一支 ——
+      代码/图/终端 token 必须是字面 hex(read-token 拿到 color-mix 会变 color(srgb…) 喂坏 JS 主题),
+      而且六床对比度是联动解出来的,手改一支就可能把别的床压穿。 */
+:root[data-skin='shouzhang'][data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #1c1a2b;
+  --panel: #222030;
+  --panel-alt: #272536;
+  --sz-card: #272536;
+  --wp-surface: #222030;
+  --wp-surface-alt: #272536;
+  --frost-veil: #1c1a2b;
+  --frost-panel: #222030;
+  --frost-panel-alt: #272536;
+  --frost-popover: #2c2a3a;
+  --border: #3d3b4c;
+  --text: #ece8fb;
+  --muted: #b2adc8;
+  --icon: #c2bfd1;
+  --sz-ink: #bfb9d8;
+  --sz-peach: #603c5a;
+  --sz-peach-d: #ff8cc6;
+  --sz-lav: #4e426b;
+  --sz-lav-d: #c4a1ff;
+  --sz-cyan: #394e6b;
+  --sz-cyan-d: #7cc8ff;
+  --sz-butter: #473c61;
+  --sz-butter-d: #ffe066;
+  --sz-mint: #355755;
+  --sz-mint-d: #6ee7b7;
+  --sz-rose: #603c45;
+  --sz-rose-d: #ff8a80;
+  --sz-on-d: #12111c;
+  --accent: #ff8cc6;
+  --accent-hover: #ff9dcf;
+  --accent-ring: rgba(255, 140, 198, 0.3);
+  --accent-strong: #ff8cc6;
+  --accent-strong-hover: #ff9dcf;
+  --on-accent: #1c1a2b;
+  --warn: #ffe066;
+  --on-warn: #1c1a2b;
+  --warn-soft: #816e51;
+  --ok: #6ee7b7;
+  --err: #ff8a80;
+  --danger: #ff8a80;
+  --danger-hover: #f2a199;
+  --scm-add: #6ee7b7;
+  --scm-del: #ff8a80;
+  --info: #7cc8ff;
+  --brand-gold: #ffe066;
+  --term-bg: #1c1a2b;
+  --term-fg: #ece8fb;
+  --term-cursor: #ece8fb;
+  --term-selection: rgba(196, 161, 255, 0.3);
+  --sz-her: #394e6b;
+  --fill-1: rgba(255, 255, 255, 0.05);
+  --hover: rgba(255, 255, 255, 0.08);
+  --border-soft: rgba(191, 185, 216, 0.2);
+  --elev-2: 0 10px 24px -14px rgba(0, 0, 0, 0.7);
+  --elev-3: 0 20px 44px -18px rgba(0, 0, 0, 0.75);
+  --frost-border: #3d3b4c;
+  --frost-popover-border: #3d3b4c;
+  --frost-popover-alt: rgba(255, 255, 255, 0.06);
+  --sz-tape-peach: repeating-linear-gradient(45deg, rgba(255, 140, 198, 0.85) 0 4px, rgba(255, 255, 255, 0.35) 4px 5.6px);
+  --sz-tape-cyan: repeating-linear-gradient(45deg, rgba(124, 200, 255, 0.85) 0 4px, rgba(255, 255, 255, 0.35) 4px 5.6px);
+  --sz-tape-lav: repeating-linear-gradient(45deg, rgba(196, 161, 255, 0.85) 0 4px, rgba(255, 255, 255, 0.35) 4px 5.6px);
+  --sz-tape-butter: repeating-linear-gradient(45deg, rgba(255, 224, 102, 0.85) 0 4px, rgba(255, 255, 255, 0.35) 4px 5.6px);
+  --graph-c0: #ff8cc6;
+  --graph-c1: #6ee7b7;
+  --graph-c2: #c4a1ff;
+  --graph-c3: #ff8a80;
+  --graph-c4: #ffe066;
+  --graph-c5: #7cc8ff;
+  --graph-c6: #f0a6ff;
+  --graph-c7: #b2adc8;
+  --code-bg: #272536;
+  --code-fg: #ece8fb;
+  --code-cursor: #bfb9d8;
+  --code-line-hl: #ffe06614;
+  --code-selection: #c4a1ff4d;
+  --code-gutter: #b2adc8;
+  --code-gutter-active: #ece8fb;
+  --code-comment: #b2adc8;
+  --code-keyword: #c9aafe;
+  --code-string: #6ee7b7;
+  --code-number: #ff99cb;
+  --code-type: #7cc8ff;
+  --code-func: #ffe066;
+  --code-punct: #c2bfd1;
+  --code-regexp: #f0a6ff;
+  --code-invalid: #ff9f96;
+  --code-diff-add-line: #6ee7b71a;
+  --code-diff-add-text: #6ee7b71f;
+  --code-diff-del-line: #ff8a801a;
+  --code-diff-del-text: #ff8a801f;
+  --mmd-bg: #394e6b;
+  --mmd-node: #4e426b;
+  --mmd-node-ink: #ece8fb;
+  --mmd-node-border: #bfb9d8;
+  --mmd-line: #b2adc8;
+  --mmd-ink: #ece8fb;
+  --mmd-label-bg: #272536;
+  --mmd-cluster: #473c61;
+  --mmd-cluster-border: #b2adc8;
+  --mmd-alt: #394e6b;
+  --mmd-note: #ff8cc6;
+  --mmd-note-ink: #12111c;
+  --term-ansi-black: #3b3852;
+  --term-ansi-red: #ea786e;
+  --term-ansi-green: #28ae81;
+  --term-ansi-yellow: #b59702;
+  --term-ansi-blue: #7999de;
+  --term-ansi-magenta: #e375ad;
+  --term-ansi-cyan: #37aaa3;
+  --term-ansi-white: #bdbbc9;
+  --term-ansi-bright-black: #86829b;
+  --term-ansi-bright-red: #feada4;
+  --term-ansi-bright-green: #6ee7b7;
+  --term-ansi-bright-yellow: #ffe066;
+  --term-ansi-bright-blue: #a5c2fe;
+  --term-ansi-bright-magenta: #ffa7d2;
+  --term-ansi-bright-cyan: #74e0d9;
+  --term-ansi-bright-white: #ece8fb;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer {
+  --fill-1: rgba(255, 255, 255, 0.05);
+  --hover: rgba(255, 255, 255, 0.08);
+  --border-soft: rgba(191, 185, 216, 0.2);
+  --butler-status-ok: #6ee7b7;
+  --butler-status-danger: #ff8a80;
+  --butler-status-warn: #ffe066;
+  --butler-status-warn-tint: rgba(255, 224, 102, 0.12);
+  --butler-status-danger-tint: rgba(255, 138, 128, 0.12);
+  --butler-status-info: #7cc8ff;
+  --butler-status-gold: #ffe066;
+  --butler-status-gold-ink: #ffe066;
+  --butler-status-danger-ink: #ff8a80;
+  --butler-status-ok-ink: #6ee7b7;
+  --butler-slate-ink-soft: rgba(191, 185, 216, 0.72);
+  --butler-slate-ink-faint: rgba(191, 185, 216, 0.5);
+  --butler-seam-a: rgba(191, 185, 216, 0.2);
+  --butler-avatar-halo-shadow-peak: 0 0 0 3px rgba(255, 140, 198, 0.55);
+  --butler-id-ink: rgba(191, 185, 216, 0.72);
+  --butler-headerbtn-bg: rgba(255, 255, 255, 0.06);
+  --butler-badge-attn-ink: #ffe066;
+  --butler-answered-ink: #ffe066;
+  --butler-shimmer-gradient: linear-gradient(90deg, #ff8cc6, #7cc8ff, #c4a1ff, #ff8cc6);
+  --butler-attn-mr-border: rgba(255, 140, 198, 0.55);
+  --butler-attn-mr-tint: rgba(255, 140, 198, 0.06);
+  --butler-ink-border: rgba(191, 185, 216, 0.3);
+  --butler-ink-tint: rgba(191, 185, 216, 0.05);
+  --butler-sh-ink: rgba(0, 0, 0, 0.35);
+  --butler-ink-soft: rgba(191, 185, 216, 0.75);
+  --butler-ink-faint: rgba(191, 185, 216, 0.5);
+  --butler-ink-wash: rgba(191, 185, 216, 0.08);
+  --butler-ink-wash-strong: rgba(191, 185, 216, 0.13);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__send {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .btn {
+  color: var(--sz-on-d);
+}
+/* 次要按钮是深底,字得是浅的。 */
+:root[data-skin='shouzhang'][data-theme='dark'] .btn--ghost {
+  color: var(--text);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .titlebar__badge-dot {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .settings__btn--primary,
+:root[data-skin='shouzhang'][data-theme='dark'] .heal__btn,
+:root[data-skin='shouzhang'][data-theme='dark'] .gitseq__act--go,
+:root[data-skin='shouzhang'][data-theme='dark'] .qwiz__tab.is-active,
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-new,
+:root[data-skin='shouzhang'][data-theme='dark'] .wp-btn.is-go,
+:root[data-skin='shouzhang'][data-theme='dark'] .errbox__actions .btn--primary,
+:root[data-skin='shouzhang'][data-theme='dark'] .kbd--on {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .gitcommit__btn,
+:root[data-skin='shouzhang'][data-theme='dark'] .gitcommit__more,
+:root[data-skin='shouzhang'][data-theme='dark'] .runpop__add-ok,
+:root[data-skin='shouzhang'][data-theme='dark'] .tc-btn.is-primary,
+:root[data-skin='shouzhang'][data-theme='dark'] .tc-act.is-primary,
+:root[data-skin='shouzhang'][data-theme='dark'] .tp-btn--pri,
+:root[data-skin='shouzhang'][data-theme='dark'] .diffrow__plus,
+:root[data-skin='shouzhang'][data-theme='dark'] .rvplan__plus,
+:root[data-skin='shouzhang'][data-theme='dark'] .avy__tag,
+:root[data-skin='shouzhang'][data-theme='dark'] .terminal__copybadge,
+:root[data-skin='shouzhang'][data-theme='dark'] .wp-cal__d.is-on {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .settings__btn--primary:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .heal__btn:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .gitseq__act--go:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-new:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .wp-btn.is-go:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .errbox__actions .btn--primary:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .gitcommit__btn:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .gitcommit__more:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .runpop__add-ok:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .tc-btn.is-primary:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .tc-act.is-primary:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .tp-btn--pri:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .diffrow__plus:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .rvplan__plus:hover:not(:disabled) {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .msg__ckpt-btn:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .gitpanel__syncbtn.is-confirm,
+:root[data-skin='shouzhang'][data-theme='dark'] .gitpanel__syncbtn.is-confirm:hover:not(:disabled) {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .jumplatest__badge,
+:root[data-skin='shouzhang'][data-theme='dark'] .tp-fab__dot {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .runpop__chip.is-on {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer__unread {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .vinelab__play {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] ::highlight(selena-find-on),
+:root[data-skin='shouzhang'][data-theme='dark'] ::highlight(selena-swoop) {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__empty-today-wd {
+  color: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__chip-x:hover,
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer .butler-brief__cta:hover,
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer .pane__header-btn:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer .butler__cardact:hover:not(:disabled),
+:root[data-skin='shouzhang'][data-theme='dark'] .picker__btn.is-on,
+:root[data-skin='shouzhang'][data-theme='dark'] .ptabs__tab.is-active,
+:root[data-skin='shouzhang'][data-theme='dark'] .engpop__chip--warn,
+:root[data-skin='shouzhang'][data-theme='dark'] .tv-sect-t,
+:root[data-skin='shouzhang'][data-theme='dark'] .butler__msg--user,
+:root[data-skin='shouzhang'][data-theme='dark'] .kbd--live,
+:root[data-skin='shouzhang'][data-theme='dark'] .docktab.is-active,
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__section > .tl--text.chat__row .msg--assistant.md hr::before {
+  color: var(--text);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .msg--user,
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__section > .tl--text.chat__row .msg--assistant {
+  --muted: #cfcbe2;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .msg--user {
+  --sz-ink: #ff8cc6;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__section > .tl--text.chat__row .msg--assistant {
+  --sz-ink: #7cc8ff;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__section > .tl--tool.chat__row > .tl__body {
+  --sz-ink: #6ee7b7;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .md pre {
+  --sz-ink: #7cc8ff;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .md table {
+  --sz-ink: #ffe066;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__input {
+  --sz-ink: #ff8cc6;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .sidechat__input {
+  --sz-ink: #ff8cc6;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__section > .tl--thinking.chat__row .msg__thinking-line {
+  --sz-ink: #c4a1ff;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__section > .tl--thinking.chat__row .msg__thinking-summary {
+  --sz-ink: #c4a1ff;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .chat__reco-repo {
+  --sz-ink: #7cc8ff;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer .butler-brief__cta,
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer .pane__header-btn {
+  background: rgba(255, 255, 255, 0.06);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer .butler__proposal {
+  background: rgba(39, 37, 54, 0.85);
+  border: var(--bw) solid rgba(191, 185, 216, 0.3);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .ctxgauge__bar::after,
+:root[data-skin='shouzhang'][data-theme='dark'] .statusbar__bar::after,
+:root[data-skin='shouzhang'][data-theme='dark'] .usage__pill-bar::after,
+:root[data-skin='shouzhang'][data-theme='dark'] .usage__bar::after {
+  background: repeating-linear-gradient(90deg, transparent 0 5px, rgba(28, 26, 43, 0.55) 5px 6px);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .wp-cal__d.is-on.has-dot::after {
+  background: var(--sz-on-d);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .ptabs__dot--busy {
+  background: #8f79f2;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-drawer .butler-drawer__head::after {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='36 2 80 30'%3E%3Cdefs%3E%3Cpattern id='t' width='4' height='4' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'%3E%3Crect width='4' height='4' fill='%23ff8cc6'/%3E%3Crect width='1.6' height='4' fill='%23fff' opacity='.35'/%3E%3C/pattern%3E%3C/defs%3E%3Cpath d='M40 13.5l1.2 1.3-1.2 1.4 1.2 1.3-1.2 1.4 1.2 1.3-1.2 1.3H96l-1.2-1.3 1.2-1.3-1.2-1.4 1.2-1.3-1.2-1.4 1.2-1.3z' fill='url(%23t)' opacity='.75' transform='rotate(-2.5 68 17)'/%3E%3Cpath transform='translate(39 -1)' d='M68 6.2l1.6 3.3 3.6.5-2.6 2.5.6 3.6-3.2-1.7-3.2 1.7.6-3.6-2.6-2.5 3.6-.5z' fill='%23ffe066' stroke='%23bfb9d8' stroke-width='1' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] input[type='checkbox']:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2.6 6.3l2.3 2.3 4.6-5' fill='none' stroke='%23ece8fb' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] input[type='checkbox']:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M3 6h6' stroke='%23ece8fb' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .empty-state--panel:not(.sidebar__empty--error)::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 44'%3E%3Cpath d='M12 24L52 8L40 40L30 30Z' fill='%23ff8cc6'/%3E%3Cg fill='none' stroke='%23bfb9d8' stroke-width='1.6' stroke-linejoin='round' stroke-linecap='round'%3E%3Cpath d='M9 21L49 5L37 37L27 27Z'/%3E%3Cpath d='M27 27L49 5'/%3E%3Cpath d='M27 27L25 36L31 31'/%3E%3C/g%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .todoblock:has(.todolist__item):not(:has(.todolist__item:not(.is-completed)))::after {
+  --sz-seal: #ff8a80;
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='56'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.42' numOctaves='3' seed='11'/%3E%3CfeColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  4.2 0 0 0 -1.05'/%3E%3C/filter%3E%3Crect width='56' height='56' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__grow-idle {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23ff8cc6'%20stroke%3D'%23ff8cc6'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2312111c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M11.6%209.8L16%205.4'%2F%3E%3Cpath%20d%3D'M12.6%205.2H16.2V8.8'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__grow[aria-pressed='true'] .composer__grow-idle {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23ff8cc6'%20stroke%3D'%23ff8cc6'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2312111c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M16.4%205.4L12%209.8'%2F%3E%3Cpath%20d%3D'M11.8%206.6V10H15.2'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__grow:hover .composer__grow-idle,
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__grow:focus-visible .composer__grow-idle {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23ff6fb8'%20stroke%3D'%23ff8cc6'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2312111c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M11.6%209.8L16%205.4'%2F%3E%3Cpath%20d%3D'M12.6%205.2H16.2V8.8'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__grow[aria-pressed='true']:hover .composer__grow-idle,
+:root[data-skin='shouzhang'][data-theme='dark'] .composer__grow[aria-pressed='true']:focus-visible .composer__grow-idle {
+  background-image: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%2022%2022'%3E%3Cpath%20d%3D'M0.5%200.5H8A13.5%2013.5%200%200%201%2021.5%2014V21.5Z'%20fill%3D'%23ff6fb8'%20stroke%3D'%23ff8cc6'%20stroke-width%3D'1'%20stroke-linejoin%3D'round'%2F%3E%3Cg%20fill%3D'none'%20stroke%3D'%2312111c'%20stroke-width%3D'1.3'%20stroke-linecap%3D'round'%20stroke-linejoin%3D'round'%3E%3Cpath%20d%3D'M16.4%205.4L12%209.8'%2F%3E%3Cpath%20d%3D'M11.8%206.6V10H15.2'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .butler-orb--recording {
+  animation-name: shouzhang-orb-rec-dark;
+}
+@keyframes shouzhang-orb-rec-dark {
+  from { box-shadow: 1.5px 1.5px 0 var(--sz-ink), 0 0 0 0 rgba(255, 140, 198, 0.7); }
+  to { box-shadow: 1.5px 1.5px 0 var(--sz-ink), 0 0 0 5px rgba(255, 140, 198, 0); }
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .ftree__icon--ctp {
+  --ctp-rosewater: #ff8cc6;
+  --ctp-flamingo: #ff8cc6;
+  --ctp-pink: #ff8cc6;
+  --ctp-mauve: #c4a1ff;
+  --ctp-lavender: #c4a1ff;
+  --ctp-red: #ff8a80;
+  --ctp-maroon: #ff8a80;
+  --ctp-peach: #ffb38a;
+  --ctp-yellow: #ffe066;
+  --ctp-green: #6ee7b7;
+  --ctp-teal: #5fe0d0;
+  --ctp-sky: #7cc8ff;
+  --ctp-sapphire: #7cc8ff;
+  --ctp-blue: #94a8ff;
+  --ctp-text: #bfb9d8;
+  --ctp-overlay1: #b2adc8;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .ftree__icon--ctp .ctp-mk {
+  --ctp-rosewater: #724566;
+  --ctp-flamingo: #724566;
+  --ctp-pink: #724566;
+  --ctp-mauve: #5c4d7c;
+  --ctp-lavender: #5c4d7c;
+  --ctp-red: #72454b;
+  --ctp-maroon: #72454b;
+  --ctp-peach: #72544f;
+  --ctp-yellow: #726541;
+  --ctp-green: #3b6860;
+  --ctp-teal: #35656a;
+  --ctp-sky: #405c7c;
+  --ctp-sapphire: #405c7c;
+  --ctp-blue: #4a507c;
+  --ctp-text: #555267;
+  --ctp-overlay1: #555267;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .glyph--mk {
+  color: #824d71;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .glyph--mk[data-tone='lav'] {
+  color: #68578a;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .glyph--mk[data-tone='butter'] {
+  color: #827346;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .glyph--mk[data-tone='mint'] {
+  color: #41766a;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .glyph--mk[data-tone='cyan'] {
+  color: #47688a;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .glyph--mk[data-tone='rose'] {
+  color: #824c51;
+}
+
+/* ═══ magit:荧光笔划过标题,徽标是带墨线的贴纸 ═══════════════════════════════ */
+:root[data-skin='shouzhang'] .magit {
+  --magit-heading: color-mix(in srgb, var(--accent) 84%, var(--sz-ink));
+  --magit-branch: color-mix(in srgb, var(--info) 90%, var(--text));
+  --magit-tag: #6d53bd;
+  --magit-here: var(--sz-peach-d);
+  --magit-here-fg: var(--sz-ink);
+  /* 当前段用淡紫:桃色和删除行的红底分不开。 */
+  --magit-tint: color-mix(in srgb, var(--sz-lav) 42%, transparent);
+  --magit-bar: var(--sz-lav-d);
+  --magit-hunk: var(--sz-lav);
+  --magit-hunk-cur: var(--sz-lav-d);
+  --magit-cursor: var(--sz-ink);
+  --magit-edge: var(--sz-ink);
+  --magit-chip-r: 4px;
+  --magit-chip-x: 2px;
+  --magit-chip-line: 1px;
+  --magit-on-line: none;
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .magit {
+  --magit-heading: var(--accent);
+  --magit-tag: var(--sz-lav-d);
+  --magit-here-fg: var(--sz-on-d);
+  --magit-hunk-cur: #6a5894;
+  --magit-cursor: var(--sz-butter-d);
+  --magit-cursor-fg: var(--sz-on-d);
+  --magit-edge: var(--border);
+}
+:root[data-skin='shouzhang'] .f-magit-section-heading,
+:root[data-skin='shouzhang'] .mg-ghead > span {
+  color: var(--text);
+  background: linear-gradient(transparent 52%, var(--sz-butter-d) 52% 92%, transparent 92%);
+}
+/* 夜篇:整块荧光黄会把字吃掉,只留底下一道。 */
+:root[data-skin='shouzhang'][data-theme='dark'] .f-magit-section-heading,
+:root[data-skin='shouzhang'][data-theme='dark'] .mg-ghead > span {
+  background: linear-gradient(transparent 78%, var(--sz-peach-d) 78% 92%, transparent 92%);
+}
+:root[data-skin='shouzhang'] .f-magit-section-child-count {
+  color: var(--text);
+  background: var(--sz-card);
+  outline: 1px solid var(--magit-edge);
+  outline-offset: -1px;
+}
+:root[data-skin='shouzhang'] .f-ref {
+  --chip: var(--sz-cyan);
+  --chip-edge: var(--magit-edge);
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .f-ref.f-magit-branch-remote,
+:root[data-skin='shouzhang'] .f-ref.f-magit-branch-remote-head {
+  --chip: var(--sz-mint);
+  color: var(--text);
+}
+:root[data-skin='shouzhang'] .f-ref.f-magit-tag {
+  --chip: var(--sz-lav);
+}
+:root[data-skin='shouzhang'] .f-ref.f-magit-branch-current {
+  --chip: var(--magit-here);
+  color: var(--magit-here-fg);
+}
+:root[data-skin='shouzhang'] .mg-key {
+  color: var(--text);
+  background: var(--sz-peach);
+  border-color: var(--magit-edge);
+}
+:root[data-skin='shouzhang'] .f-transient-argument {
+  outline: 1px solid var(--magit-edge);
+}
+:root[data-skin='shouzhang'] .mg-modeline.is-on {
+  background: var(--sz-peach);
+}
+:root[data-skin='shouzhang'][data-theme='dark'] .mg-modeline.is-on {
+  background: var(--sz-lav);
+}

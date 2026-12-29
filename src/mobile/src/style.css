@@ -1,0 +1,1459 @@
+/* Selena 手机端。版式经 Artifact 原型逐轮定稿(2026-08-03),定下来的几条写在这儿:
+ *
+ *  · **每屏 = 定高的头 + 一列可滚的分组 + 常驻语音键**。三屏共用这个骨架。
+ *  · **值班条**(头下面那行紫色的)只在有事时出现 —— 没事就整行不渲染,把 34px 还给内容。
+ *    和「空的类目整节不渲染」同一条规矩。
+ *  · 品牌只留**两处**:值班条下那道紫→金发丝,和简报那句金色的开头。再多就成贴纸。
+ *  · **语音键是 Siri 那颗球**,和输入框并排;状态文字进输入框那个位置,所以整排定高、不跳。
+ *
+ * 色是桌面端的真值(--accent #6247c9 / --brand-gold #a9791f),不另造一套;中性色带紫偏,
+ * 和纸同源 —— 纯中性灰在这套里读着像没选过。
+ */
+
+:root {
+  color-scheme: light dark;
+  --paper: #eeecf4;
+  --card: #fff;
+  --ink: #17181c;
+  --ink2: #5b5766;
+  --ink3: #8b8698;
+  --line: rgba(23, 24, 28, 0.085);
+  --line2: rgba(23, 24, 28, 0.16);
+  --accent: #6247c9;
+  --accent-soft: rgba(98, 71, 201, 0.1);
+  --gold: #a9791f;
+  /* 来源里那档蓝(飞书会议/飞书消息)。取的是桌面端 `--info` 的真值,不另调一支 —— 同一枚
+     图标在两块屏上必须是同一个颜色。 */
+  --info: #0969da;
+  --bad: #b3261e;
+  --bad-soft: rgba(179, 38, 30, 0.09);
+  --ok: #12805c;
+  --shadow: 0 1px 2px rgba(23, 24, 28, 0.05), 0 6px 16px rgba(23, 24, 28, 0.06);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --paper: #101015;
+    --card: #1a1a21;
+    --ink: #e9e8ee;
+    --ink2: #9d98a9;
+    --ink3: #726d80;
+    --line: rgba(255, 255, 255, 0.085);
+    --line2: rgba(255, 255, 255, 0.16);
+    --accent: #8f79f2;
+    --accent-soft: rgba(143, 121, 242, 0.16);
+    --gold: #c69a3e;
+    --info: #3f8cff; /* 桌面端深色主题提亮过的那支,同上 */
+    --bad: #ff6b60;
+    --bad-soft: rgba(255, 107, 96, 0.14);
+    --ok: #4ec9a0;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 18px rgba(0, 0, 0, 0.34);
+  }
+}
+
+/* 读数面板(`#dbg`)要拿到**px**。自定义属性默认不参与计算,`getPropertyValue` 会原样返回
+   "100svh";注册成 `<length>` 之后才会算成 px。只为取数存在,布局一处都不用。 */
+@property --probe-svh { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --probe-sat { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --probe-sab { syntax: '<length>'; inherits: false; initial-value: 0px; }
+:root { --probe-svh: 100svh; --probe-sat: env(safe-area-inset-top); --probe-sab: env(safe-area-inset-bottom); }
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+/* ⚠️ 必须有这一条。UA 的 `[hidden]{display:none}` 是**类型选择器级**,而我们给
+   `.projmenu` 这些设了 `display:flex`,类选择器优先级更高 —— 结果是 `hidden` 属性
+   形同虚设,那个元素"收起来"之后还占着 20px(e2e 在当年的值班条上抓到过)。 */
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+/* ⚠️⚠️ **关掉 iOS 的"文字自动放大"(text autosizing / font boosting)。**
+ *
+ * Safari 会自作主张放大一个块里的字号,判据是"这个块比视口宽多少" —— 目的是让横向溢出的
+ * 网页在手机上还读得出来。它盖掉的是**我们写的 font-size**:2026-08-10 用户报"手机上点开
+ * 源码字太大",把 `.fview__src` 从 12px 调到 11.5px **屏幕上一点变化都没有**,因为那一屏
+ * 的字号根本不是这两个数中的任何一个(截图上量到约 2×)。
+ *
+ * 只有源码那一屏中招:它是 `width: max-content` + 代码不折行,块宽本来就远超视口。气泡里的
+ * `.md pre` 不中招 —— 那是 `overflow-x: auto`,块宽等于容器,溢出的只是内容。
+ *
+ * 写 `100%` 不写 `none`:两者在 iOS 上效果一样(都是"不调整"),但 `none` 会**连带禁掉
+ * 用户自己在设置里放大文字**,那是无障碍功能,不该由我们关。这条属性是继承的,放在 html 上
+ * 一次覆盖全屏。 */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body {
+  background: var(--paper); color: var(--ink);
+  /* 16px 起步:iOS 上聚焦小于 16px 的输入框会自动放大页面,而且不会缩回来 */
+  /* ⚠️ **CJK 字体必须排在 `-apple-system` 前面**(2026-08-17 用户截图:「计划」的「计」字
+     左上角缺了一角)。iOS Safari 按**字体栈里第一个能覆盖该字符的字体**取字形,但一整行
+     的行高/基线量的是**列在最前面那个字体**的度量 —— `-apple-system`(San Francisco,
+     不带汉字)排第一时,中文字符从 PingFang SC 借字形,却套着 SF 算出来的行盒,两家的
+     顶部留白不一样,笔画就可能被行盒的上边缘裁掉一点,且几乎只在**一行的头一个字**上
+     看得出来(那正是新起一个"文字块"、行盒重新计算的地方)。中文排前面,西文字符
+     PingFang SC 本来就带、且和 SF 是同一家设计语言,观感不受影响。 */
+  font: 16px/1.6 "PingFang SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  min-height: 100svh; /* svh 不是 dvh:dvh 会随 Safari 工具栏收放在滑动中途重新布局 */
+}
+button { font: inherit; color: inherit; }
+button:focus-visible, input:focus-visible, textarea:focus-visible, [tabindex]:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 2px;
+}
+
+/* ── 配对页(唯一一屏不用下面那个骨架的)────────────────────────────────── */
+/* ⚠️ 底边那档 `max(24px, --kb)` 是给键盘让位的:这一屏**没有壳**(下面 `.shell` 那条收紧
+   的规则管不到它),而它上面就有个要打字的「配对码」输入框 —— 键盘一弹,居中的这一坨就
+   被压在底下。`--kb` 见 viewport.ts;没弹时它不存在,落回 24px = 原来的样子。 */
+body:not(:has(.shell)) { display: grid; place-items: center;
+  padding: max(24px, env(safe-area-inset-top)) 20px max(24px, var(--kb, 0px)); }
+main { width: 100%; max-width: 30em; }
+h1 { font-size: 1.3rem; margin: 0 0 .3em; }
+.sub { color: var(--ink2); margin: 0 0 1.4em; }
+.out { margin-top: 1.2em; color: var(--ink2); font-size: .95rem; overflow-wrap: anywhere; }
+.input {
+  width: 100%; min-height: 52px; margin-bottom: 12px; padding: 0 14px;
+  border: 1px solid var(--line2); border-radius: 12px;
+  background: var(--card); color: var(--ink);
+  font: 16px/1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 1.5px;
+}
+.btn { width: 100%; min-height: 52px; border: 0; border-radius: 12px;
+  background: var(--accent); color: #fff; font-weight: 600; }
+.btn--ghost { background: none; color: var(--ink3); font-weight: 400; margin-top: 10px; }
+/* 配对页上「扫一下二维码」和下面手输那一组之间要有距离 —— 它们是两条路,不是一组。 */
+#scan { margin-bottom: 22px; }
+
+/* ── 扫码取景框 ─────────────────────────────────────────────────────────
+   盖住整屏:扫码时手在动、眼睛在找码,"还看得见半个页面"只是干扰。 */
+.scan { position: fixed; inset: 0; z-index: 70; background: #000;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; }
+/* `cover` 而不是 `contain`:取景框是满屏的,留黑边只会让人以为没对准。 */
+.scan__cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* 那个方框只是**瞄准辅助**,解码用的是整帧(所以码露到框外也照样能扫出来)。 */
+.scan__frame { position: relative; width: min(68vw, 260px); aspect-ratio: 1;
+  border: 2px solid #fff; border-radius: 18px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .45); }
+.scan__hint { position: relative; margin: 0; padding: 0 24px; color: #fff; text-align: center;
+  font-size: 14px; line-height: 1.5; text-shadow: 0 1px 3px rgba(0, 0, 0, .8); }
+.scan__close { position: relative; min-width: 120px; min-height: 46px; border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .5); background: rgba(0, 0, 0, .35); color: #fff; font-size: 15px;
+  margin-bottom: env(safe-area-inset-bottom); }
+
+/* ── 壳 ─────────────────────────────────────────────────────────────────
+   整个壳定高、内容区自己滚 —— body 不滚,于是 Safari 的下拉刷新**结构上够不着**
+   (不是靠 preventDefault 压住,那压不干净)。 */
+.shell {
+  position: fixed; inset: 0; height: 100svh;
+  /* 八行:顶栏 / 品牌条 / 内容(1fr)/ **停泊的卡** / **档位胶囊** / 待发图 / 语音排 / 底部导航。
+     ⚠️ 卡、档位、待发图那三行**空着时整行不占地方** —— 它们 `display:none` / `hidden` 时压根
+     不参与 grid 放置,于是剩下的子项挨个往前落,和没有这几行时一模一样。
+     ⚠️ 三块 `.pane` 只有一块可见(切 tab 只改 display),所以"内容"始终只吃掉一行。 */
+  display: grid; grid-template-rows: auto auto 1fr auto auto auto auto auto;
+  /* ── 软键盘弹起时**让位**(`--kb` 由 viewport.ts 量,没弹时这个变量不存在 ⇒ 0px)──
+     iOS 不实现 `interactive-widget=resizes-content`(WebKit bug 259770),键盘弹起时布局
+     视口一点不动 —— 于是这个壳照旧铺满整屏,底下那两格(语音输入框、底部导航)就压在键盘
+     底下(用户报:PWA 里键盘一弹看不见输入框)。收紧多少由 JS 给,理由写在 viewport.ts
+     的 `keyboardInset` 上面。
+     用 `padding-bottom` 而不是 `bottom` / `height`,只为一件事:**一条规则同时管住两个
+     分支** —— 装到主屏是 `height:auto`(靠 `inset:0`),浏览器里是 `height:100svh`,而
+     `bottom` 在后者里会被 `height` 直接忽略(top+height 都有值时 bottom 作废)。
+     `box-sizing:border-box`(第 56 行全局)让这条内边距吃在 100svh **里面**,两边都收得动。
+     ⚠️ 刻意**没有 transition**:iOS 报键盘那一下已经是动画末尾,再补一段过渡只会和它打架
+     (同一条纪律见下面 `.chev` 那段)。 */
+  padding-bottom: var(--kb, 0px);
+  /* ⚠️ **两条都必需**。grid/flex 子项的 `min-width` 默认是 `auto`(= 内容的最小宽),
+     所以一条长内容(比如她回话里的 markdown 表格)会把整个壳撑得比屏还宽 ——
+     表现是"会话内容显示不全",连顶栏标题都被推出屏外(用户实测截图)。
+     `min-width:0` 让子项可以被压回来,`overflow-x:hidden` 兜住任何漏网的。 */
+  min-width: 0; overflow-x: hidden;
+}
+/* 装到主屏之后**不给任何单位高** —— 只靠上面那句 `inset: 0`(它的参照是初始包含块 =
+   布局视口,由 UA 维护)。浏览器里保留 `100svh`(上面那条):那儿 `inset:0` 会钻到 Safari
+   工具栏底下。
+   ⚠️ **这里试过两版都被实测证伪,别再回去**:`height: var(--vvh)`(JS 从 visualViewport 量 ——
+   照着错值画,而且 JS 变量不自己重算,漏一次事件就永久短着)、`height: var(--shell-h)`
+   (报短时按 `screen.height` 拉到 812 —— 空白没了,但**底部导航概率性地看不见了**:视口底边
+   之下那条带子画不进去)。那 50px 空白最终是在 index.html 里去掉 `viewport-fit=cover` 解决的
+   (把安全区还给 iOS),理由写在那个 meta 上面。 */
+@media (display-mode: standalone) {
+  .shell { height: auto; }
+}
+.shell > * { min-width: 0; }
+.topbar { padding: max(8px, env(safe-area-inset-top)) 16px 8px; }
+/* 三列而不是一排 flex(2026-08-08 用户拍板:用量那颗要**居中**)。
+   flex 做不到真居中:那一排里 `margin: 0 auto` 只会让它在"剩下的空间"里居中,而剩多少
+   取决于标题多长 —— 标题一变,那颗就跟着左右漂。`1fr auto 1fr` 让两侧永远等宽,于是它
+   钉在屏幕正中,和标题长短无关。
+   ⚠️ 三个孩子都**显式写了 grid-column**(见下面三条)。少了那三行,用量一 hidden,右边那组
+      会自动流到中间列去 —— 项目切换器时不时跑到正中间,而 CSS 不会为此报错。 */
+.topbar__row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 10px; }
+.topbar__lead { grid-column: 1; display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.topbar__trail { grid-column: 3; display: flex; align-items: baseline; justify-content: flex-end; gap: 8px; min-width: 0; }
+.topbar__title { font-size: 21px; font-weight: 650; letter-spacing: -0.01em; flex: 1; min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar__back { border: 0; background: none; color: var(--accent); padding: 4px 0; font-size: 15px; }
+.topbar__conn { color: var(--bad); font-size: 12px; white-space: nowrap; }
+/** 项目切换器。⚠️ 它只切**手机自己看哪个**,不动电脑那边的当前项目(用户拍板)。 */
+.topbar__proj {
+  border: 0; background: none; color: var(--accent); font-size: 13px;
+  padding: 4px 0 4px 8px; white-space: nowrap;
+}
+/* ── 账号套餐用量(顶栏正中那颗)──────────────────────────────────────────
+   在 34px 高的一行里塞两个窗口,靠的是**把条压在字下面**:`5h 16%` 这行字本来就要占的
+   宽度,底下那条 2px 的进度条不再多要一个像素。做成"字 + 横条并排"的话每格要 ~62px,
+   两格 130px —— 顶栏就只剩不到一半给标题了。
+
+   ⚠️ 字号 11px 是刻意的(全屏最小的一档)。它不是要人**读**的,是要人**瞄**的:平时余光
+   扫一眼颜色和条长就够,真要看细节是点开那张面板。 */
+.topbar__usage {
+  grid-column: 2;
+  display: flex; gap: 9px; align-items: flex-end;
+  border: 0; background: none; padding: 4px 0;
+  font-size: 11px; line-height: 1.25; color: var(--ink3);
+  font-variant-numeric: tabular-nums; /* 16%→17% 时整行不该跟着抖 */
+  white-space: nowrap;
+}
+.usage__leg { display: flex; flex-direction: column; gap: 2px; }
+.usage__leg.is-high { color: var(--bad); }
+.usage__bar { display: block; height: 2px; border-radius: 2px; background: var(--line2); overflow: hidden; }
+.usage__bar > i { display: block; height: 100%; background: var(--accent); }
+.usage__leg.is-high .usage__bar > i { background: var(--bad); }
+/* 连不上时手上这份是「上一次的数」。**不藏起来**(用量是慢变量,旧数远比没有强),
+   但要看得出它不是实时的 —— 淡一档,细节在面板里明说。 */
+/* .62 而不是 .5:那两格本来就是 ink3 + 11px,再压一档在真机上(尤其户外)基本读不出来了 ——
+   而这颗 pill 大部分时间里是脏的(5 分钟才对一次表),读不出就等于白放。 */
+.topbar__usage.is-stale { opacity: .62; }
+
+.usagemenu { position: fixed; right: 12px; top: 84px; z-index: 60; width: min(280px, calc(100vw - 24px));
+  background: var(--card); border-radius: 12px; border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .22); padding: 12px 13px; }
+.usagemenu__title { font-size: 12px; color: var(--ink3); margin-bottom: 10px; }
+.usagemenu__stale { color: var(--bad); }
+.usagemenu__empty { font-size: 13px; color: var(--ink2); }
+.usagemenu__row + .usagemenu__row { margin-top: 11px; }
+.usagemenu__head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+.usagemenu__pct { color: var(--ink2); font-variant-numeric: tabular-nums; }
+.usagemenu__bar { height: 4px; margin-top: 5px; border-radius: 3px; background: var(--line2); overflow: hidden; }
+.usagemenu__bar > i { display: block; height: 100%; background: var(--accent); }
+.usagemenu__bar > i.is-high { background: var(--bad); }
+.usagemenu__reset { margin-top: 3px; font-size: 11px; color: var(--ink3); }
+
+/* 那颗小圆点的呼吸 —— 别处还在用(消息里的「正在办」小圆点、时间线上正在跑的节点)。 */
+@keyframes sel-pulse { 0%, 100% { opacity: .35 } 50% { opacity: 1 } }
+
+/* 品牌痕迹之一(共两处)。 */
+.brandline { height: 2px; margin: 8px 16px 0; border-radius: 2px; opacity: .85;
+  background: linear-gradient(90deg, var(--accent), var(--gold) 78%, transparent); }
+
+/* ── 她在干活 ⇒ 这条发丝**流光** ────────────────────────────────────────────
+   2026-08-05 用户拍板:三屏顶上那个值班条胶囊(「正在办…」/「今天还有 N 件」/「刚翻完
+   飞书」)全拆了 —— 太占地方;"她正在工作"这件事改由这条本来就在的品牌发丝表达。
+   判据是**全局**的"她在不在忙"(busy.ts),因为这条发丝三屏共用。
+
+   四条不显然的:
+   · **选流光而不是呼吸。** 呼吸是整体明暗,而这是一条 2px 高的发丝 —— 一整条一起变淡再
+     变亮,在手机上几乎看不出来(尤其亮环境下)。流光是**局部**在动,动的那一小段位移
+     大、对比强,2px 也读得出来;而且"有东西在往前走"本身就更像"她在办事"。
+   · **底图那层一点不动。** 高光是叠在原来那道紫→金渐变**上面**的第二层背景,只动它的
+     `background-position`。品牌痕迹的样子不该因为"她在忙"而变形。
+   · **两头各超出 50% 才停手**(-50% → 150%):停在 0%/100% 的话高光会贴着两端各卡一下,
+     读起来是"卡住了"而不是"在走" —— 而它表达的恰恰是"事情在推进"。
+   · **2.4s、45% 宽度**。她办一件事常常连着好几分钟,快了/亮了就从"在工作"变成"在报警",
+     而这是个没法关掉的常驻元素。
+   `color-mix` 在 Safari 16.2 起可用(`.banner--warn` 已经在用)。低于那档整条
+   `background` 声明作废 → 落回 `.brandline` 自己那道静态渐变,只是不流而已 —— 不会塌。 */
+.brandline--work {
+  opacity: 1;
+  background:
+    linear-gradient(90deg, transparent, color-mix(in srgb, #fff 72%, var(--gold)) 50%, transparent)
+      -50% 0 / 45% 100% no-repeat,
+    linear-gradient(90deg, var(--accent), var(--gold) 78%, transparent);
+  animation: sel-flow 2.4s linear infinite;
+}
+@keyframes sel-flow {
+  from { background-position: -50% 0, 0 0 }
+  to   { background-position: 150% 0, 0 0 }
+}
+
+/* `--pane-pad` 是上留白,**给钉住的简报当参照**(见 .pin 那条:sticky 的 `top: 0` 停在内容盒
+   上沿,也就是这一档 padding 之下,所以它上面那条缝要由 pin 自己盖住)。写成变量是为了不让
+   那两处各写一个 12px 慢慢漂开。 */
+.pane { --pane-pad: 12px;
+  overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; padding: var(--pane-pad) 16px 8px;
+  display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pane > * { min-width: 0; }
+.pane::-webkit-scrollbar { width: 0; }
+
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr;
+  border-top: 1px solid var(--line);
+  /* 底下总要留一点净空 —— **不能贴到边**:屏幕最底那一条是系统上滑手势区,按钮压进去
+     点击就会和手势抢(用户报「容易误触底部的系统按钮」)。
+     `max` 的两支:安全区归零的机型(去掉 viewport-fit=cover 之后就是这一支,以及 SE /
+     多数安卓)吃 6px;安全区真的由我们接管时减一档(整份 34px 里有一半是空的,读作
+     "页面到这儿就没了")。 */
+  padding-bottom: max(6px, calc(env(safe-area-inset-bottom) - 14px)); }
+/* 图标在上、文字在下的**竖排**(2026-08-05 用户拍板,推翻 08-03 的横排)。
+   ⚠️ **08-03 那条"横向有的是空位,竖向没有"的横排决定已经作废,别照它改回去。** 作废的
+   理由不是空位算错了,是**目标换了**:用户这次要的是"和其他 iPhone 原生 app 的菜单一样大"。
+   原生 tab bar 就是竖排 —— 图标 25pt 在上、标签 10pt 在下、内容区 49pt 高;而横排里图标
+   必须让位给同一行的文字,只能给到 17px,**比原生小了一半**。所以真正让人觉得"我们的菜单
+   小"的是图标,不是文字(文字 13.5px 本来就比原生的 10pt 大)。竖排之后图标拿到 26px。
+   三档数各自的由来:
+   · 图标 26px:对上原生的 25pt(SF Symbol 在 tab bar 里的尺寸),多 1px 是因为 ◍/☑/✦
+     是普通字形、不是 SF Symbol,同样字号下墨量比图标符号轻。
+   · 文字 12.5px:原生是 10pt,**刻意没照抄** —— 10px 的中文字面比同字号西文小一档、在
+     这块尺寸上会发糊,而用户这次的原话是"大一些"。12.5px 比现在的 13.5px 小 1px,是竖排
+     换来的代价;换回的是图标大了 9px。
+   · 栏高 60px:26 + 2 + 15 ≈ 43px 是内容的净高,60px 把上下留白配平,按钮本身远过
+     iOS 的 44pt 最小点击尺寸 —— **不依赖任何 `env()` 是否非零**(08-05 去掉
+     `viewport-fit=cover` 之后 `env(safe-area-inset-bottom)` 就是 0,老那套"靠安全区补齐
+     到 44pt"的算法当场塌成 40px,那个坑不能再踩)。加上 `.tabs` 的 6px 净空整排 66px,
+     比横排那版高 5px —— 内容区为此少 5px。 */
+.tabs__btn { border: 0; background: none; color: var(--ink3); font-size: 12.5px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 2px; padding: 0; min-height: 60px; line-height: 1.2; }
+.tabs__btn span { font-size: 26px; line-height: 1; }
+.tabs__btn.is-on { color: var(--accent); font-weight: 600; }
+
+/* ── 分组 ───────────────────────────────────────────────────────────────── */
+.sec__head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+  font-size: 11px; letter-spacing: .11em; text-transform: uppercase; color: var(--ink3);
+  margin-bottom: 6px; padding: 0 2px;
+}
+.sec__head b, .sec__head button {
+  color: var(--accent); font-weight: 600; letter-spacing: 0; text-transform: none;
+  font-size: 12.5px; border: 0; background: none; padding: 2px 0;
+}
+/* 「以后」那一节的节头**本身就是那颗折叠按钮** —— 整行都能点。11px 的小标题远够不到 iOS
+   的 44pt 最小点击尺寸(底部导航那排从 40px 提到 54px 就是栽在这条上),所以这里用
+   `min-height` 把点击区撑到 44px,而字号/字距/颜色仍走 `.sec__head` —— 视觉上还是那行小
+   标题,只是上下各多出十来像素净空。**代价如实记**:它比另外两节的节头高一截、离自己那张
+   卡也远一点。没有用负 margin 去收回那点空白:那会让点击区压到上面那张卡的最后一行上,
+   等于用"看着紧凑"换来一处误触。
+   ⚠️ 字族**没在这儿写**:button 本来不继承字族,但上面第 68 行那条全局 `button { font:
+   inherit }` 已经兜住了(字号随后被 `.sec__head` 的 11px 盖掉)。写过一版 `font-family:
+   inherit` 又删掉 —— 变异验证时把它去掉,探针照样全绿,那就是一行没用的 CSS 加一句错的
+   注释。这个结果仍由探针 TF2 守着(它量的是"和另一节的节头同一套字"这个**结果**,不管是
+   哪条规则给的),因为兜住它的那条规则在别处、改的人不会知道自己顺手改了这里。 */
+.sec__head--fold {
+  width: 100%; min-height: 44px; align-items: center; margin-bottom: 0;
+  border: 0; background: none; text-align: left;
+}
+.sec__head--fold:active { opacity: .55; }
+/* 会话那一屏是这套里**唯一有两层**的:「全部对话」/「以前的对话」是这一屏的两大节,
+   项目名是第一节里面的分组。
+   ⚠️ 层级**不是靠把节头调大调小分出来的**(2026-08-10 试过一版:一级 13.5px/600、二级
+      缩进 10px —— 读得出来,但一级从此比待办/秘书那两屏的节头重一档,一个共用的东西
+      长出了三种样子)。定稿的做法是**把二级从节头里拿掉**:项目名改成一枚**贴在卡上的
+      标签**(.card__tag),于是这一屏只剩一层节头,`.sec__head` 三屏原样共用。
+   标签为什么在卡**里面**:`.card` 是 `overflow: hidden`(行的圆角靠它裁),挂在卡外面
+   压着边框的那种做法会被当场裁掉一半。所以它是卡里的第一行,左上角起，行本身从它下面开始。 */
+/* ⚠️ **中性色,不是主色**(2026-08-10 用户:"弱化下项目名标签颜色")。它是一个**说明**
+   (这堆对话属于谁),不是一个可点的东西 —— 而这套里的主色一直是"能按/选中了"那档
+   (顶栏「全部」、单子上打勾那行、底部导航亮着的那个)。每张卡上都贴一枚紫的,主色就
+   贬值了,人也会去点它。
+   字色仍是 `--ink2` 而不是 `--ink3`:后者恰好是节头那档灰,一样了就读成"缩小版的节头",
+   而它俩是两类东西(探针 PN9 那条 `标签的颜色该和节头不一样` 钉的就是这个)。 */
+.card__tag {
+  display: inline-block; margin: 9px 0 2px 12px; padding: 2px 8px; border-radius: 999px;
+  background: var(--line); color: var(--ink2);
+  font-size: 10.5px; font-weight: 600; letter-spacing: .02em; line-height: 1.55;
+}
+/* 引擎徽标(H6)蹲在同一枚标签**里面**,拿一个点隔开:「项目 4 · Colima 执行节点」。
+   ⚠️ 不另起一枚 pill —— 那就成了两枚并排的灰药丸,而这两件事(属于谁 / 在哪台机器上跑)
+      是同一个说明的两半。颜色更淡一档,免得盖过项目名本身。 */
+.card__eng { color: var(--ink3); font-weight: 500; }
+.card__eng::before { content: '·'; margin: 0 4px; opacity: .6; }
+/* 两组之间留一口气 —— 没有它,上一组的最后一行和下一组的标签会贴在一起。 */
+.chatgrp + .chatgrp { margin-top: 12px; }
+/* 收起时朝右、展开时朝下。转的是**同一个字形**,不是换成另一个字符 —— 换字符会连宽度一起
+   变,它左边那个计数就跟着左右跳。
+   ⚠️ **刻意没有 transition**(写过一版又删了):点一下走的是 `render()`,整节 innerHTML 重写,
+   这颗箭头是**新元素**,起始值根本不存在,transition 打不着 —— 留着就是一行骗人的 CSS。
+   换成 `animation` 更糟:tasks:event 每来一次广播都重画,箭头就会无缘无故转一圈。 */
+.chev { display: inline-block; margin-left: 5px; font-size: 14px; line-height: 1;
+  transform: rotate(0deg); }
+.chev::before { content: '\203A'; }
+.chev--open { transform: rotate(90deg); }
+.card { background: var(--card); border-radius: 13px; box-shadow: var(--shadow); overflow: hidden; }
+.empty { color: var(--ink3); text-align: center; padding: 34px 0; }
+.banner { border-radius: 10px; padding: 10px 12px; font-size: .9rem; }
+.banner--bad { background: var(--bad-soft); color: var(--bad); }
+.banner--warn { background: color-mix(in srgb, var(--gold) 14%, transparent); color: var(--gold); }
+
+/* ── 行 ─────────────────────────────────────────────────────────────────── */
+.row { display: flex; gap: 10px; padding: 10px 12px; align-items: flex-start; position: relative; }
+.row + .row { box-shadow: inset 0 1px 0 var(--line); }
+.row__main { flex: 1; min-width: 0; }
+.row__t { font-size: 15px; line-height: 1.35; overflow-wrap: anywhere; }
+.row__s { font-size: 12.5px; color: var(--ink3); margin-top: 3px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row__s--wrap { white-space: normal; }
+.row__r { flex: none; font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; padding-top: 2px; }
+.row.is-busy { opacity: .5; }
+/* 状态用**形状 + 颜色**,不只靠颜色 */
+.rail { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; }
+.rail--bad { background: var(--bad); }
+.rail--gold { background: var(--gold); }
+.pill { display: inline-block; font-size: 11px; padding: 1px 7px; border-radius: 999px;
+  border: 1px solid var(--line2); color: var(--ink3); margin-right: 5px; vertical-align: 1px; }
+.pill--bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); background: var(--bad-soft); }
+.rowicon { flex: none; width: 18px; text-align: center; color: var(--ink3); font-size: 14px; padding-top: 1px; }
+/* 44px 是能稳定点中的下限;手机上没有 hover,所以动作**常显**,不藏在交互后面。 */
+.acts { flex: none; display: flex; gap: 5px; }
+.acts button { min-width: 44px; min-height: 34px; padding: 0 9px; font-size: 12.5px;
+  border: 1px solid var(--line2); background: none; color: var(--ink2); border-radius: 9px; }
+.acts button.is-primary { border-color: transparent; background: var(--accent); color: #fff; }
+
+/* ── 待办 ───────────────────────────────────────────────────────────────── */
+.chk { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--line2);
+  flex: none; margin-top: 1px; background: none; padding: 0; }
+.chk--done { border-color: var(--ok); background: var(--ok); position: relative; }
+.chk--done::after { content: '✓'; position: absolute; inset: 0; color: #fff; font-size: 13px; line-height: 19px; }
+/* 来源图标 —— 行首固定 16px 槽位,和电脑端清单行**同一枚图标、同一个位置**(完成键之后、
+   标题之前)。几何在 `@shared/task-sources`,别在这儿另画一版。写死 16px 而不是让内容撑:
+   五枚图标的墨量不一样(月历几乎占满、双星偏疏),不定宽的话标题左缘会一行一个位置。
+   ⚠️ 左右各 -3px:`.row` 的 gap 是 10px,直接插一格会把标题左缘推走 26px —— 手机上一行
+   就那么宽,吃掉的全是标题。收成 7px 后总共只占 18px。
+   ⚠️ `margin-top: 2px` 对的是标题那行的视觉中线(15px/1.35 = 20px 行高),不是行顶。 */
+.row__src { flex: none; width: 16px; height: 16px; margin: 2px -3px 0; display: inline-flex; align-items: center; justify-content: center; }
+/* 色档 → 手机端的色。档名(info / brand-gold / muted)是 shared 那份登记表的真值,而这一端的
+   变量名是另一套(`--gold` 不是 `--brand-gold`),所以映射只写在这里、不写进 TS。 */
+.row__src--info { color: var(--info); }
+.row__src--brand-gold { color: var(--gold); }
+.row__src--muted { color: var(--ink3); }
+/* ↻ 会重复 —— 跟在标题后面(电脑端在行尾,手机端行尾让给了那三颗动作键,理由见 tasks-view 的
+   `rec`)。次要色:它是这条待办的一个属性,不是这一行要先读的东西。
+   ⚠️ 16px 而不是缩到 14 —— viewBox 必须等于渲染尺寸,给 14 就是放弃像素对齐(全应用同一条)。
+   ⚠️ `vertical-align: -3px` 对的是 15px 正文的基线;inline-flex 的基线在盒底,不下沉的话
+   这枚图标会整个浮在字的上方。16px < 20px 行高,所以它撑不高这一行。 */
+.row__rec { display: inline-flex; vertical-align: -3px; margin-left: 6px; color: var(--ink3); }
+.done-t { color: var(--ink3); text-decoration: line-through; }
+/* 勾掉之后:就地划掉 → 进「刚办完」→ 自己收起来。不留着是因为划掉了还杵着会让人怀疑生效没有;
+   不立刻消失是因为点错了得有得反悔。 */
+.fading { animation: sel-fade 2.6s ease-in forwards; }
+@keyframes sel-fade {
+  0%, 55% { opacity: 1; max-height: 60px }
+  100% { opacity: 0; max-height: 0; padding-top: 0; padding-bottom: 0 }
+}
+
+/* ── 对话 ───────────────────────────────────────────────────────────────── */
+/* ⚠️ 一行现在是**两颗并排的按钮**(点进去 / 关掉),所以外层从 `<button>` 改成了 `<div>` ——
+   按钮套按钮是无效 HTML,浏览器会把内层甩出去,表现是"点标题也会把这段关掉"。
+   整行可点由 `.crow__go` 的 `flex:1` 撑满来实现,视觉上和以前一样。 */
+/* ⚠️ `position: relative` + `overflow: hidden` 是**这一行的裁切框**:动作区贴在它右边框外
+   (`left: 100%`),平时整个被裁掉;左滑时是 `.crow__slide` 往左走,把它让出来。
+   `.crow` 这个类历史那一节的行也在用(那儿是个纯 `<button>`,没有 slide/act 两层)——
+   所以这里只加裁切,不动 flex 布局,那一节的样子一点没变。 */
+/* ⚠️ `--crow-act-w`:**swipe-row.ts 的 `ACT_W` 是同一个数** —— 手势吸附到哪儿由它决定
+   (代码那边优先问 `offsetWidth`,所以真相仍是这一行;改这儿手势会自动跟上)。 */
+.crow { --crow-act-w: 84px; position: relative; display: flex; align-items: stretch;
+  width: 100%; color: inherit; overflow: hidden; }
+.crow + .crow { box-shadow: inset 0 1px 0 var(--line); }
+/* ⚠️ 行间那条线**得在跟手层上再画一次**:上面那条 inset 画在 `.crow` 自己的背景层上,
+   而 `.crow__slide` 是压在它之上的不透明子元素 —— 只留上面那条的话,整份列表的分隔线
+   会一条不剩(e2e 截图上当场看出来的:改之前每行之间都有线,改之后一片白)。 */
+.crow + .crow .crow__slide { box-shadow: inset 0 1px 0 var(--line); }
+/* 跟手平移的那一层。**必须有不透明底色** —— 它是"盖住动作区"的那块布,透了的话「关闭」
+   平时就隐隐透出来。`z-index` 让它压在动作区上面(两者是叠着的,不是并排的)。 */
+.crow__slide { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex;
+  background: var(--card); }
+.crow__go { flex: 1; min-width: 0; text-align: left; border: 0; background: none;
+  padding: 11px 12px; color: inherit; }
+/* 藏在右边的动作区:左滑才露出来(2026-08-09 用户要的,iOS 列表的习惯)。
+   ⚠️ **贴在 `right: 0`,被 `.crow__slide` 盖着**,不是摆在裁切框外面。第一版写的是
+      `left: 100%`(想着"框外 = 一定看不见"),而那样它**不会跟着跟手层走** ——
+      平移的是 slide,`left: 100%` 是相对 `.crow` 算的,划到底也仍然在框外一动不动
+      (e2e 实测:行右沿 374,按钮右沿 458)。露出来靠的只能是"上面那块布挪开"。 */
+/* 「关闭」不是「删」—— 这一段的记录还在,「以前的对话」那一节里翻得到。所以这里**不用红**
+   (`--bad` 在这套变量里是"出事了"那一档),用中性的深灰底 + 白字:醒目、但不吓人。
+   ⚠️ **底色在动作区这层、不在按钮上**:一划到底时撑开的是这一层(见下面 `.is-full`),
+      而那颗按钮要**停在右边不动** —— 底色跟着按钮走的话,铺满的效果就没有了。 */
+.crow__act { position: absolute; top: 0; bottom: 0; right: 0; width: var(--crow-act-w);
+  display: flex; justify-content: flex-end; background: var(--ink3);
+  transition: width .18s ease-out, background-color .18s ease-out; }
+.crow__x { flex: none; width: var(--crow-act-w); border: 0; background: none;
+  color: var(--card); font-size: 14px; line-height: 1; padding: 0; }
+.crow__x:active { opacity: .68; }
+/* ★ 划过半行 = 松手就直接关掉。**这一下变形是那件事的预告** —— 少了它,一划到底和普通
+   划开在手指底下长得一模一样,而两者的后果差着一整段对话。底色同时换一档(`--ink2`:浅色
+   主题下更深、深色主题下更亮,两边都是"更扎眼"),和 `:active` 那种"我按着呢"区分开。
+   文字仍停在右边那 84px 里,只有底在长。 */
+.crow.is-full .crow__act { width: 100%; background: var(--ink2); }
+/* 键盘/读屏走到「关闭」上时自动让开 —— 否则那颗按钮聚焦着却在裁切框外面,焦点看不见、
+   也点不着(手势是这一层唯一的入口,而手势对它们不存在)。
+   ⚠️ 用 `:has()` 精确框住**动作区里的焦点**,不能写成 `.crow:focus-within` —— 那样 Tab 到
+      标题上整行就自己滑开了。
+   ⚠️ 这条只在没有 inline `transform` 时生效(手势期间那层是 inline 的,优先级更高),
+      两者不会打架。 */
+.crow:has(.crow__act :focus-visible) .crow__slide {
+  transform: translateX(calc(-1 * var(--crow-act-w)));
+}
+/* 这一段有卡停在那儿等你答 —— 琥珀色小点 + 呼吸,**和电脑端标签条同一个表达**
+   (renderer/styles.css 的 `tab-moon-breathe`)。为什么要它:提问弹窗 2026-08-09 起只在
+   那一段的详情页里弹,列表这一层不指出来的话,你根本不知道该点进哪儿,而 agent 就一直停着。
+   ⚠️ 呼吸的是 opacity+scale,节律 1.6s —— 和电脑端那条对齐;比这更快就从"呼吸"变成"闪"。
+   ⚠️ 颜色用 `--gold` 而不是电脑端那支 `--warn`:手机这套变量里没有 `--warn`,而 `--gold`
+      正是这块屏上"要你留意"的那档(`.banner--warn` 用的就是它)。别在这儿新引一支色。 */
+.crow__wait { flex: none; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--gold); align-self: center; animation: crow-wait-breathe 1.6s ease-in-out infinite; }
+@keyframes crow-wait-breathe {
+  0%, 100% { opacity: .5; transform: scale(.9) }
+  50% { opacity: 1; transform: scale(1.15) }
+}
+/* 「这句话开在哪个项目」——**按发送那一下**弹的那张单子(停在「全部」时;2026-08-10 起
+   开一段新对话只有输入框这一条路)。样式故意和顶栏那个项目下拉(.projmenu)、档位面板
+   (.optsmenu)是同一套读法:一行一个、左边一个勾位、选中的用主色 —— 三处问的都是
+   "选哪个",不该长成三个样。
+   ⚠️ **贴底 + position:fixed**,两条理由都不是排版偏好:
+      ① 它是按发送弹出来的,拇指就在屏幕底下,面板出现在手指旁边;
+      ② 它**不是 `.pane` 的子元素**。上一版那张单子摊在列表里,被 flex 压成过 0 高
+         (2026-08-09 用户实测:按钮变「收起」了,单子却看不见)——`.pane` 是
+         `display:flex; flex-direction:column` 的滚动容器,子项默认 `flex-shrink:1`,
+         而 `min-height:auto` 对能滚的子项解析成 0,内容一溢出它就被挤没。浮层这条路
+         在结构上就碰不到那件事,但**判据仍然只能是真实布局下的高度**(jsdom 里恒等于 0),
+         钉它的是 e2e/phone-newproj-probe.mjs。
+   下边距那一串和 .optsmenu 同一个算法:底部导航 66 + 输入排 58 + 一点净空,宁可多让一点
+   ——算少了就是面板压住输入框(读作模态),算多了只是上面多露一条列表。 */
+.sendproj {
+  position: fixed; left: 8px; right: 8px; z-index: 60;
+  bottom: calc(132px + env(safe-area-inset-bottom) + var(--kb, 0px));
+  max-height: 60svh; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .26);
+  -webkit-overflow-scrolling: touch;
+}
+.sendproj__hint { padding: 11px 14px 4px; font-size: 11.5px; color: var(--ink3); }
+.sendproj button { display: flex; width: 100%; gap: 8px; align-items: center; border: 0;
+  background: none; color: inherit; text-align: left; padding: 12px 14px; min-height: 46px; }
+.sendproj button + button { box-shadow: inset 0 1px 0 var(--line); }
+.sendproj button.is-on { color: var(--accent); font-weight: 600; }
+.sendproj__def { margin-left: auto; font-size: 11px; color: var(--ink3); font-weight: 400; }
+/* 「取消」和上面那些不是同一类(一个是"选哪个",它是"算了")—— 隔一道实线、灰字、居中,
+   同 .projmenu 里「全部」下面那道的用意。 */
+.sendproj__cancel { justify-content: center; color: var(--ink3);
+  box-shadow: inset 0 1px 0 var(--line2) !important; }
+/* 标题和「多久以前」同一行:时间靠右、`baseline` 对齐 —— 标题换行时时间仍留在第一行
+   (它是这一条的**时间戳**,不是标题的一部分)。 */
+.crow__h { display: flex; align-items: baseline; gap: 8px; }
+.crow__t { flex: 1; min-width: 0; font-size: 15px; font-weight: 500; overflow-wrap: anywhere; }
+/* 和电脑端左侧「历史」同一个算法给出的相对时间(刚刚 / N 分钟前 / …)。
+   `tabular-nums` 让 「3 分钟前」和「12 分钟前」的数字不左右抖。
+   ⚠️ 拿不到时间时这里是**空串**,靠 `:empty` 把 gap 也收掉,别在右边留一块空。 */
+.crow__at { flex: none; font-size: 11.5px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+.crow__at:empty { display: none; }
+.crow__s { color: var(--ink3); font-size: 12.5px; margin-top: 2px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 会话里有四种行:你说的 / 她说的 / 一行状态 / **一张工具卡**。
+   ⚠️ 「工具卡一概不上」那条已被用户推翻(2026-08-05,原话:"我希望可以看到操作详情,比如
+   bash 命令、修改的文件等详情。展示效果与电脑端一致,节点之间有连接线")。**仍然不上**的:
+   思考折叠、token 计数 —— 那两样确实是噪音,而且不回答"她刚对我的代码做了什么"。 */
+.chat { display: flex; flex-direction: column; gap: 7px; min-width: 0; align-items: flex-start; }
+/* 「再往前」那一小块(在对话上面)。它**不在 .chat 里** —— 那儿一个子元素就是一行,
+   见 chat-view 的 renderOne。整块居中、低调:它是入口不是内容,而人往上翻到头才会看见它。 */
+#earlier:not(:empty) { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 2px 0 6px; }
+.earlier__btn { border: 1px solid var(--line); background: var(--card); color: var(--ink2);
+  border-radius: 999px; padding: 6px 14px; font-size: 12.5px; font-family: inherit; }
+.earlier__btn:active { background: var(--line); }
+.earlier__note { font-size: 11.5px; color: var(--ink3); }
+.earlier__err { font-size: 11.5px; color: var(--bad); }
+.msg { max-width: 84%; padding: 7px 11px; border-radius: 13px; font-size: 14px; line-height: 1.46;
+  /* `pre-wrap` 保留她回话里的换行,`anywhere` 才断得开长 URL / 表格那种没有空格的行。
+     ⚠️ 只有这两条不够 —— 撑宽的是**外层**,见 .shell 那条注释。 */
+  white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+/* 兜底的横向滚动:markdown 里该自己滚的(表格、代码块)在下面 `.md` 那节各自滚,
+   这一条留给**没有空格可断的长东西**(一串 base64、一条超长路径)—— 让它在气泡里滚,
+   而不是把整屏推宽。
+   ⚠️ 这儿原来写的是「手机上不渲染表格」,2026-08-06 已经渲染了(见 md.ts)。 */
+.msg--her { overflow-x: auto; }
+.msg--me { background: var(--accent); color: #fff; align-self: flex-end; border-bottom-right-radius: 4px; }
+.msg--her { background: var(--card); border-bottom-left-radius: 4px; box-shadow: var(--shadow); }
+/* 状态行不做气泡 —— 它不是谁说的话,做成气泡会读作"第三个人在插话"。 */
+.msg--note { background: none; color: var(--ink3); font-size: 12px; padding: 2px 3px; max-width: 100%;
+  display: flex; align-items: center; gap: 6px; align-self: stretch; }
+.msg--note::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--ink3); flex: none; }
+.msg--note.is-run::before { background: var(--accent); animation: sel-pulse 1.4s ease-in-out infinite; }
+
+/* ── 时间线(她说的 / 状态 / 工具卡)────────────────────────────────────────
+   照桌面 `.tl` 那套:每一块挂一颗点,同一轮里的点用一条细竖轨串起来。**你说的那句不进
+   时间线**(它是你的话,不是她这一轮里的一个节点)—— 于是轨在每一轮里连着走、到你下一句
+   自然断开,和电脑端一致。
+
+   轨的几何:点是 7px、居中在 x=5.5;上半段跨过 .chat 的 7px gap 接到点顶,下半段从点底
+   走到行底。⚠️ 上半段**只有前面也是时间线行时才画**(`.tl + .tl`),否则它会从你那句气泡
+   底下钻出来一小截。 */
+.tl { position: relative; display: flex; align-items: flex-start; gap: 9px; align-self: stretch; min-width: 0; }
+/* ⚠️ 轨要和点**同一条中线**:点是 7px 宽、贴着行首(x 0..7)⇒ 中心 3.5;轨 1.5px 宽 ⇒
+   `left: 2.75px`。原来写的 5px,于是轨明显偏右(用户实测截图)。这三个数是绑在一起的,
+   改点的宽度就得重算这里。 */
+.tl::before, .tl::after { content: ''; position: absolute; left: 2.75px; width: 1.5px; background: var(--line2); }
+.tl::before { top: -7px; height: 14px; display: none; }
+.tl + .tl::before { display: block; }
+.tl::after { top: 14px; bottom: 0; }
+/* 一轮里的**最后一个节点不画下半段** —— 后面接的是你的下一句(或者什么都没有),
+   轨再往下走就是悬空的一截(用户实测)。`:has(+ :not(.tl))` = "下一个兄弟不是时间线行",
+   正好覆盖"后面跟着你那条气泡"这一种;`:last-child` 覆盖"整段到此为止"。 */
+.tl:last-child::after, .tl:has(+ :not(.tl))::after { display: none; }
+.tl__node { flex: none; width: 7px; height: 7px; margin-top: 7px; border-radius: 50%;
+  background: var(--ink3); position: relative; z-index: 1; }
+.tl__body { flex: 1; min-width: 0; }
+/* 点的颜色 = 这一段发生了什么(和桌面 `.tl--*` 那套一一对应):
+   工具/一轮结束 = 绿(出错转红)、在跑 = 紫且脉冲、思考 = 深墨、清单 = 紫、元信息 = 金。 */
+.tl--tool .tl__node, .tl--result .tl__node { background: var(--ok); }
+.tl--tool.is-run .tl__node { background: var(--accent); animation: sel-pulse 1.1s ease-in-out infinite; }
+.tl--tool.is-err .tl__node, .tl--result.is-err .tl__node { background: var(--bad); }
+.tl--think .tl__node { background: color-mix(in srgb, var(--ink) 70%, transparent); }
+.tl--think.is-run .tl__node { background: var(--ink); animation: sel-pulse 1.1s ease-in-out infinite; }
+.tl--todos .tl__node { background: var(--accent); }
+.tl--meta .tl__node { background: var(--gold); }
+/* 思考 / 一轮结束 / 元信息:一行小字,不做气泡(它们不是谁说的话)。 */
+.tl--think .msg, .tl--result .msg, .tl--meta .msg {
+  background: none; box-shadow: none; padding: 0; max-width: 100%; font-size: 12.5px; color: var(--ink3);
+}
+.tl--result .msg { color: var(--ink2); }
+.tl--result.is-err .msg { color: var(--bad); }
+.tl--meta .msg { color: var(--gold); }
+/* 清单快照:一行标题 + 收紧的几条。办完的划掉 —— 和待办那一屏同一个读法。 */
+.tl--todos .tl__body { font-size: 13px; }
+.tl__todo { display: flex; gap: 6px; margin-top: 3px; font-size: 12.5px; color: var(--ink2);
+  overflow-wrap: anywhere; }
+/* 三个记号一律同一个灰(不给完成态单独染绿):状态已经由"圆填了多少"说清楚了,再加一种
+   颜色就是同一件事说两遍,而且绿色会把办完的那条变成整屏最跳的一行 —— 恰好反了。
+   色号**卡在 --ink2 和 --ink3 中间**(2026-08-09 用户对着真机来回试出来的):--ink2 太重
+   (实心圆是一整块墨,和同色的字并排时看着比字重),--ink3 又太虚(半圆 ◐ 那道分界糊了)。
+   用 color-mix 而不是写死一个十六进制,是因为深浅两套主题的两档值不一样,写死就得维护两份、
+   还得手算深色那一支。 */
+.tl__todo-m { flex: none; width: 12px; color: color-mix(in srgb, var(--ink2) 55%, var(--ink3)); }
+/* 划线**只落在文字这一段**。别写成 `.tl__todo.is-done { text-decoration: line-through }` +
+   子元素 `text-decoration: none` —— 那条线是祖先画的、横跨所有后代,子元素撤不掉它,
+   结果就是圆点被拦腰划一刀。 */
+.tl__todo.is-done { color: var(--ink3); }
+.tl__todo.is-done .tl__todo-t { text-decoration: line-through; }
+/* 长清单只摊前 8 条(is-more 是第 9 条起,见 chat-view.ts 的 todosHtml),点一下看全。
+   ⚠️ 这里**不用**工具卡那套 max-height + 渐隐:那是给等宽整块用的,清单每条高度不一样,
+   固定高度会把某一条拦腰切开。整行 display:none 才切在条与条之间。
+   而「还有 N 条」是**一个真节点**不是 ::after —— 数字是动态的,伪元素的 content 塞不进变量。 */
+.tl--todos:not(.is-open) .tl__todo.is-more { display: none; }
+.tl--todos.is-open .tl__todo-more { display: none; }
+.tl__todo-more { margin-top: 4px; font-size: 11px; color: var(--ink3); }
+/* 时间线里她的话不要气泡(和桌面同一条:那样读起来是一份文档,不是聊天记录)
+   ⚠️ `border-radius: 0` **不是顺手抹的装饰**,少了它首字左上角会被啃掉一块(2026-08-20
+   用户截图报的):`.msg--her` 上那句 `overflow-x: auto` 让它成了**滚动容器**(规范里另一轴
+   跟着算成 auto),而滚动容器是**照着圆角裁**的;这一条又把 padding 收成 0,于是文字紧贴框边,
+   13px 的圆角正好咬在第一个字的左上角。气泡都没了,圆角本来也没有存在的理由。
+   实测(手机端真页面抠首字那块 capturePage 数墨,见 phone-image-probe 的 PT6):这一行在
+   `border-radius: 0` 下墨量 76642,和把圆角强行去掉后**一模一样**;撤掉这一条则掉到 74796
+   —— 少的那 1846 就是被咬掉的一角。
+   ⚠️ 别改成 `overflow: visible` 去修:那句 auto 是长 URL / 长路径的横向兜底(见 .msg--her
+      那条注释),去掉会把整屏推宽。 */
+.tl--her .msg--her, .tl--note .msg--note { background: none; box-shadow: none; padding: 0; max-width: 100%; border-radius: 0; }
+
+/* 「这段只有你看得见」——一轮断在半路时,留在屏幕上但没进上下文的那段正文(见 Line.orphan)。
+   ⚠️ 刻意**不加**警示色/图标:它说的不是"出错了"(错误另有 note 行),而是"这段的读者只有
+      你一个" —— 一句注脚,不该比它注的那段正文还抢眼。同电脑端 `.msg__orphan` 一档灰。
+   上边距给足:紧贴正文会读成正文的最后一行,那正是它最不能被误读成的东西。 */
+.msg__orphan { margin-top: 10px; font-size: 12px; line-height: 1.5; color: var(--ink3); }
+
+/* 工具卡本体。**命令和改了哪个文件在最上面、永不折叠** —— 那是用户点名要看的两样。 */
+.tl--tool .tl__body { font-size: 13px; }
+.tl__head { display: flex; align-items: baseline; gap: 6px; font-size: 13.5px; font-weight: 600; }
+.tl__name { font-weight: 400; font-size: 11px; color: var(--ink3); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.tl__sub { color: var(--ink2); font-size: 12.5px; margin-top: 1px; overflow-wrap: anywhere; }
+.tl__cmd, .tl__diff, .tl__out {
+  margin: 5px 0 0; padding: 7px 9px; border-radius: 8px; background: var(--card);
+  font: 11.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  /* 长命令/长输出**夹住**,不做内层滚动条 —— 手机上内层滚动会和整页滚动抢手指
+     (桌面那份的注释同理:内联卡一滚就劫持滚轮)。点一下展开,见 wireToolToggles。 */
+  max-height: 5.4em; overflow: hidden; position: relative;
+}
+.tl__cmd::before { content: '$ '; color: var(--ink3); }
+.tl__out { color: var(--ink2); }
+.tl__out.is-err { color: var(--bad); background: var(--bad-soft); }
+.tl__diff .is-add { color: var(--ok); }
+.tl__diff .is-del { color: var(--bad); }
+/* 夹住的时候底部渐隐 + 一句「点一下看全」——「看着像被切掉了」和「知道下面还有」是两回事。 */
+.tl--tool:not(.is-open) .tl__cmd, .tl--tool:not(.is-open) .tl__diff, .tl--tool:not(.is-open) .tl__out {
+  mask-image: linear-gradient(#000 3.4em, transparent);
+}
+.tl--tool:not(.is-open) .tl__body::after {
+  content: '点一下看全'; display: block; margin-top: 3px; font-size: 11px; color: var(--ink3);
+}
+/* 没有可折叠内容的那种卡(只有一行标题)别挂那句提示。 */
+.tl--tool:not(.is-open):not(:has(.tl__cmd, .tl__diff, .tl__out)) .tl__body::after { content: none; }
+.tl--tool.is-open .tl__cmd, .tl--tool.is-open .tl__diff, .tl--tool.is-open .tl__out { max-height: none; }
+/* 这一行是**可以按的**(点开看这个文件,见 file-view.ts)。它现在是 <button>,所以先把
+   浏览器给按钮的那套默认(边框、底色、居中、继承不到的字体)全抹掉,再按原样式画回来 ——
+   否则它在 iOS 上会变成一颗灰底圆角按钮,和时间线里别的行完全不是一路。 */
+.tl__file { appearance: none; border: 0; background: none; padding: 0; width: 100%; text-align: left;
+  font: inherit; color: inherit;
+  margin-top: 5px; display: flex; align-items: baseline; gap: 6px; font-size: 12.5px; font-weight: 500; }
+.tl__file::before { content: '📄'; font-size: 11px; }
+/* 按下去要有反应 —— 一行"看着能点、点了没动静"比不能点更让人迷惑。 */
+.tl__file:active { opacity: .55; }
+.tl__hint { font-size: 11px; color: var(--ink3); font-weight: 400; }
+/* 全路径给一行小字 —— 手机上文件名才是主角,但"改的是哪一个 index.ts"只有路径答得了。
+   ⚠️ 省略号在**左边**(路径的尾巴才有信息量),但这件事交给 JS 的 `tailPath` 做,
+   不用 `direction: rtl` —— 那会把开头的 `/` 甩到末尾(见 chat-view.ts 那条注释)。 */
+.tl__path { flex: 1; min-width: 0; font-size: 10.5px; color: var(--ink3); text-align: right;
+  overflow: hidden; white-space: nowrap; }
+
+/* ── 她的回话:markdown ──────────────────────────────────────────────────────
+   2026-08-06 之前这儿是纯文字(`esc()` + `pre-wrap`),于是她列的每一条前面都挂着一个
+   裸的 `-`、代码和正文一个颜色、表格是一堆竖线。渲染见 md.ts;这一节是它的版式。
+
+   照电脑端 `.md` 那套(styles.css「Markdown (assistant / result bubbles)」),但两处按
+   手机改了:① 间距用 `em` 而不是 px —— 这个块在她的气泡里是 14px、在「一轮结束」那行是
+   12.5px,写死 px 的话小字那处会松得散架;② 会横向溢出的东西(代码块、表格)**自己滚**,
+   桌面靠鼠标滚轮劫持不了的那点顾虑在这儿不成立(手指横划和竖划是两个手势)。 */
+.md { white-space: normal; }
+/* ⚠️ 首尾那两条必不可少:markdown 的第一个块是 `<p>`,它自带 margin,而气泡自己已经有
+   padding —— 不清掉就等于每条回话上下各多出半行空,看着像行距坏了。 */
+.md > :first-child { margin-top: 0; }
+.md > :last-child { margin-bottom: 0; }
+.md p { margin: 0 0 .55em; }
+.md h1, .md h2, .md h3, .md h4 { margin: .9em 0 .35em; line-height: 1.3; font-weight: 600; }
+/* 手机上标题不放大到桌面那么夸张 —— 一屏就 390px 宽,17px 的 h1 已经很突出了。 */
+.md h1 { font-size: 1.14em; }
+.md h2 { font-size: 1.07em; }
+.md h3, .md h4 { font-size: 1em; }
+.md ul, .md ol { margin: 0 0 .55em; padding-left: 1.4em; }
+.md li { margin: .15em 0; }
+.md li::marker { color: var(--ink3); }
+.md li > ul, .md li > ol { margin-bottom: 0; }
+/* GFM 的任务清单(`- [x] …`)。marked 给的是 `<input type=checkbox disabled>`,
+   带着列表符号就成了"○ ☑ 文字"两个记号叠着 —— 去掉列表符号,只留方框。
+   ⚠️ `margin-left` 那一负档是**让方框顶到列表符号的位置**(和上面 `1./2./3.` 那些数字
+   对齐)。别顺手再补一个等量的 `padding-left`:一正一负就抵消了,方框会缩回文字那一列,
+   看着比上面那节整整深一格(实测截图抓到的)。 */
+.md li:has(> input[type='checkbox']) { list-style: none; margin-left: -1.4em; }
+.md input[type='checkbox'] { margin: 0 .4em 0 0; accent-color: var(--accent); }
+.md code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .88em;
+  background: var(--accent-soft); border-radius: 4px; padding: .1em .35em;
+  /* 行内码常常是一条路径或一个长函数名 —— 断得开才不会把气泡撑宽。 */
+  overflow-wrap: anywhere;
+}
+/* 代码块外面那一层(md.ts 的 addCodeCopy 包的)。**外边距挪到了这儿** —— `.md` 首尾清零那
+   两条认的是直接子元素,包了一层之后 `pre` 就不是了,margin 留在里面每块上下会多半行。 */
+.codeblock { position: relative; margin: 0 0 .55em; }
+.md pre {
+  margin: 0; padding: 8px 10px; border-radius: 8px;
+  background: var(--card); border: 1px solid var(--line);
+  font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
+  /* 代码**不折行、自己横滚** —— 折行的代码在手机上读不出缩进层次(而缩进往往就是它的结构)。
+     ⚠️ 必须显式写 `pre`:外面 `.msg` 那条 `pre-wrap` 会随继承落进来。 */
+  white-space: pre; overflow-x: auto; -webkit-overflow-scrolling: touch;
+}
+.md pre code { background: none; padding: 0; font-size: inherit; overflow-wrap: normal; }
+/* 正文里**点得开**的那个文件名(见 chat-view.ts 的 hydrateMentions)。长得就是行内码,
+   只多一条虚下划线 —— 它本来就是一段 `code`,只是碰巧还能点;画成蓝链接会把正文变成
+   一片彩色噪点(和电脑端 `.filemention` 是同一个取舍,那边还有个 hover,手机上没有)。
+   ⚠️ 只有 `is-file` 这一档有下划线:`data-mention` 是"长得像文件名"、`is-file` 才是
+   "点了会去开文件"。2026-09 起这一档**不再只对应「这段会话真碰过它」**——
+   `data-file` 已知直接开,`data-chat` 待现查(点了发 mention.resolve 现问电脑),两者
+   共用同一条下划线,刻意不让用户分辨"哪一种更安全点"(见 file-view.ts 的 `wire`)。 */
+.md code.is-file { text-decoration: underline dotted var(--ink3); text-underline-offset: 2px; }
+.md code.is-file:active { color: var(--accent); text-decoration-color: var(--accent); }
+
+/* ── ```mermaid 画出来的图(mermaid.ts 的 hydrateMermaid)─────────────────────
+   `pre` 被整个换成了这个 div,所以代码块那身底色/边框/内边距对它**不成立** —— 图自己
+   带白底或透底,再套一层卡片只是把它按进一个盒子里。`.codeblock--mermaid` 这个类由
+   hydrateMermaid 打在外层上,专门用来把那身壳撤掉。
+
+   `overflow-x: auto` 是兜底不是主路:mermaid 默认 `useMaxWidth`,SVG 自己会缩到容器宽
+   (下面那条 `max-width: 100%` 管的就是这个)。少数图种不缩,那时宁可横滚也不许它把整屏
+   撑宽 —— 一个横向滚得动的气泡只是难看,而一整页横滚会把输入框推到屏幕外面去。
+   ⚠️ 手机上一张图缩到 370px 宽是真的小。这是**这一版的取舍**:先让它看得见形状,
+   放大交互(内联 SVG 的缩放面板)是另一件事 —— 现成的 `.lbox` 用不了,它是 `<img>` 的,
+   而 mermaid 的流程图靠 `foreignObject` 放标签,`<img>` 里那些字**一个都不会画出来**。 */
+.codeblock--mermaid { background: none; border: 0; padding: 0; }
+/* ⚠️ 那颗复制键得从右上角**挪到图下面**。代码块的右上角是安全的(那儿是内边距,顶多压住
+   第一行末尾几个字);而一张图会一直画到容器边上 —— 实测流程图最右边那个节点正好被那颗键
+   盖掉一半(2026-08-23 的 e2e 截图)。半透明底也救不了:盖住的是图形不是留白。
+   挪法照 `.msgcopy` 那条已有的取舍:跟在末尾、右对齐,谁也不碍着。
+   用 flex + order 而不是直接 `position: static` —— DOM 顺序是 [键, 图](md.ts 的
+   addCodeCopy 先插的键),不换序的话它会跑到图**上面**去。 */
+.codeblock--mermaid { display: flex; flex-direction: column; }
+.codeblock--mermaid .md-mermaid { order: 1; min-width: 0; }
+.codeblock--mermaid .mdcopy {
+  order: 2; position: static; margin: 2px 0 0 auto;
+  width: 32px; height: 22px; font-size: 13px; background: none;
+}
+.md-mermaid { margin: 0; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.md-mermaid svg { max-width: 100%; height: auto; display: block; }
+/* 画不出来时挂在代码块上方的那行(代码块本身留着 —— 至少还读得到源码)。 */
+.md-mermaid-err { margin: 0 0 .25em; font-size: 12px; color: var(--bad); }
+
+/* ── 两颗复制键 ─────────────────────────────────────────────────────────────
+   电脑端那两颗是 hover 才浮出来的(styles.css 的 `.msg__copy` / `.codeblock__copy`)。
+   **手机上没有 hover,所以两颗都常驻** —— 这是必须和电脑端长得不一样的地方。
+   代价是它们一直占着那点地方,所以画得尽量轻:无边框、半透明、只有一个字符。
+
+   图标用**伪元素**画:伪元素不进 `innerText`,于是"复制代码块"取到的永远只有代码本身。 */
+.mdcopy, .msgcopy {
+  appearance: none; border: 0; background: none; padding: 0;
+  color: var(--ink3); opacity: .6; line-height: 1;
+}
+.mdcopy::before, .msgcopy::before { content: '⧉'; }
+/* 成/败都在这颗键自己身上说。**不弹 toast** —— 那会盖住她刚说的话,而人此刻正盯着这颗键。 */
+.mdcopy.is-copied, .msgcopy.is-copied { color: var(--ok); opacity: 1; }
+.mdcopy.is-copied::before, .msgcopy.is-copied::before { content: '✓'; }
+.mdcopy.is-failed, .msgcopy.is-failed { color: var(--bad); opacity: 1; }
+.mdcopy.is-failed::before, .msgcopy.is-failed::before { content: '✗'; }
+.mdcopy:active, .msgcopy:active { opacity: 1; }
+
+/* 代码块那颗:钉在**不滚动的**那一层(.codeblock)右上角 —— 放进 `pre` 里的话代码一横滑
+   它就跟着滑走了,而长代码正是最需要它的那种。
+   32px 而不是 44:它右边就是屏幕边、下面是代码,周围没有别的可点的东西,误触的代价是 0;
+   而 44 会在窄屏上压掉代码第一行好几个字。 */
+.mdcopy {
+  position: absolute; top: 2px; right: 2px; width: 32px; height: 32px; font-size: 14px;
+  display: flex; align-items: center; justify-content: center;
+  /* 代码块有自己的底色,这颗键要浮在上面 —— 半透明的同色底让它不至于和代码的字糊在一起。 */
+  background: var(--card); border-radius: 8px;
+}
+/* 她整条回话那颗:**行内块、跟在正文后面**,不是绝对定位。气泡最宽只有 84%,把它钉在
+   右上角必然压住第一行字;跟在末尾就谁也不碍着。 */
+.msgcopy { display: block; margin: 4px 0 0 auto; width: 32px; height: 22px; font-size: 13px; }
+.md a { color: var(--accent); }
+/* 打不开的链接(相对路径、file://、她引用的本地文件)画成普通文字 —— 见 md.ts 的 fixLinks。
+   一个点了没反应的蓝链接,比一开始就不像链接难受得多。 */
+.md a[data-dead] { color: inherit; text-decoration: none; border-bottom: 1px dotted var(--line2); }
+.md blockquote {
+  margin: 0 0 .55em; padding-left: .7em; border-left: 2px solid var(--line2); color: var(--ink2);
+}
+.md hr { margin: .8em 0; border: 0; border-top: 1px solid var(--line); }
+/* 表格自己横滚(`display:block` 才滚得动)。手机上放不下的表就是放不下,横滚是唯一
+   不丢信息的办法 —— 换行挤成两行会把列对不上。 */
+.md table { display: block; overflow-x: auto; border-collapse: collapse; margin: 0 0 .55em; font-size: .92em; }
+.md th, .md td { border: 1px solid var(--line2); padding: 3px 7px; text-align: left; white-space: nowrap; }
+.md th { background: var(--accent-soft); font-weight: 600; }
+.md img { max-width: 100%; height: auto; border-radius: 6px; }
+
+/* ── 秘书 ───────────────────────────────────────────────────────────────── */
+/* 简报**钉在这一屏顶上**(2026-08-05 用户:"会话太长滑动时会将简报滑出屏幕,我希望常驻")。
+ * 结构上的三条:
+ *  · `top: 0` 参照的是 `.pane` 的 padding 盒 —— 钉住时它正好齐着内容区上沿,连那 12px
+ *    上留白一起盖住,所以下面的内容不会从它和屏幕边之间的缝里露出来。
+ *  · 背景必须是 `--paper`(不是透明):内容是从它**底下**滑过去的。卡片自己那圈阴影落在
+ *    滑过的内容上,读作"这块浮在上面",正好是要的。
+ *  · **滑过之后自动收紧**(见下面 is-stuck):藏掉问候那句、每条 meta 收成单行截断。整节满配
+ *    是 ~180px,而这一屏能滚的地方只有 ~590px —— 原样钉住等于长期让会话少三分之一。
+ *    点一下展开成完整版(is-open),滑回顶部自动恢复。
+ *    ⚠️ 收紧**不做过渡动画**:它发生在手指正滑动的那一刻,再叠一段 180ms 的高度动画只会
+ *    和惯性打架。不跳的保证在 JS 那侧(applyPin 的 margin 补偿),不在这儿。 */
+.pin { position: sticky; top: 0; z-index: 3; background: var(--paper); padding-bottom: 8px; }
+/* ⚠️ `top: 0` 停的是 `.pane` 的**内容盒**上沿(实测:钉住时和 pane 上边差 12px,正好是那档
+   padding),于是它头上留着一条 12px 的缝,而内容是从它底下滑过去的 —— 那条缝里会露出正在
+   滑过的字。用一块**向上偏移的实心投影**把它盖住:box-shadow 不参与布局,所以流内高度一点
+   没动(高度补偿那套算式因此仍然精确);而 `.pane` 的 overflow 会把它裁在 pane 之内,盖不到
+   上面那道发丝。别改成 margin-top 负值 —— 那会让它在没钉住时压住上面「需要你关注」那张卡。 */
+.pin.is-stuck { box-shadow: 0 calc(-1 * var(--pane-pad)) 0 0 var(--paper); }
+/* 哨兵:IntersectionObserver 盯的是**它**,不是 pin(理由见 butler-view 的 briefSection)。 */
+.pin__probe { height: 1px; }
+.pin__n, .pin__more { display: none; }
+.pin.is-stuck .pin__n { display: inline; }
+.pin.is-stuck .pin__more { display: inline-block; color: var(--accent); font-size: 13px; padding: 0 2px; }
+.pin.is-stuck.is-open .pin__more { transform: rotate(180deg); }
+.pin.is-stuck:not(.is-open) .brief { display: none; }
+/* 紧凑态里**每条恰好一行**:正文和 meta 都收成单行 + 省略号,于是这一块的高度是条数的确定
+   函数(而不是"看今天的 meta 有多长")。
+   ⚠️ `min-width: 0` 少不了:它俩是 `.row` 的 flex 子项,而 `nowrap` 的 min-content 宽 = 整行
+      文字,不给这一条的话谁都不肯缩 —— 结果是 meta 顶着卡片右边被**硬切**(没有省略号),
+      顺带把左边的正文挤成窄条。
+   ⚠️ meta 是 **`flex: 1 1 0`**(基准 0),不是"给它一个很大的 flex-shrink"。该让位的确实是它
+      (正文说"有件什么事",meta 只说"哪一件"),但**收缩是按基准宽加权分摊的,再大的 shrink
+      因子也只是把正文那一份压到 0.03px —— 而那 0.03px 正好吃掉最后一个字**(实测:正文
+      「今天有 1 件事」在紧凑态里显示成「今天有 1 件…」,而 scrollWidth 因为取整还看不出来)。
+      基准 0 之后这一行根本不进"收缩"那条路:正文按内容宽拿走它该拿的,meta 用 grow 吃掉剩下的
+      空间再自己截断。反过来正文自己就超宽时(「…还在计时」里嵌着长任务名),它是唯一有基准宽的
+      子项,于是由它来截 —— 两个方向都对。 */
+.pin.is-stuck:not(.is-open) .row__t,
+.pin.is-stuck:not(.is-open) .row__s--wrap {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;
+}
+.pin.is-stuck:not(.is-open) .row__s--wrap { flex: 1 1 0; }
+/* 紧凑态**故意**把正文和 meta 摆回同一行(完整态是上下两行,见 briefSection 那层 `.row__main`)。
+   钉住的时候一条只给一行,那是这块地方最贵的时候;而完整态那条"挤在一行会把正文压成一列一个字"
+   的顾虑在这儿不成立 —— 两边都是 nowrap + 省略号,压根不换行。
+   `baseline` 对齐:meta 12.5px、正文 15px,顶对齐会让小字浮在上面;顺带把 `.row__s` 那 3px
+   的 margin-top 收掉(它是给"上下两行"留的行距)。 */
+.pin.is-stuck:not(.is-open) .row__main { display: flex; align-items: baseline; gap: 10px; }
+.pin.is-stuck:not(.is-open) .row__s { margin-top: 0; }
+.brief { font-size: 15px; line-height: 1.5; margin: 0; padding: 12px; }
+.brief__who { color: var(--gold); font-weight: 600; } /* 品牌痕迹之二(共两处) */
+.draft { padding: 11px 12px; }
+.draft + .draft { box-shadow: inset 0 1px 0 var(--line); }
+.draft__to { font-size: 12.5px; color: var(--ink3); }
+/* 「在回哪一句」—— 看不见原话就没法判断草稿对不对,那是闭着眼睛发消息。 */
+.draft__quote { color: var(--ink3); font-size: 13px; margin: 5px 0 8px; padding-left: 8px;
+  border-left: 2px solid var(--line2); overflow-wrap: anywhere; }
+.draft__text { width: 100%; min-height: 70px; padding: 9px 11px; font: inherit; font-size: 16px;
+  border: 1px solid var(--line2); border-radius: 10px; background: var(--paper); color: var(--ink); resize: none; }
+.draft__acts { display: flex; gap: 8px; margin-top: 9px; }
+.draft__acts button { flex: 1; min-height: 38px; border-radius: 10px; font-size: 14px;
+  border: 1px solid var(--line2); background: none; color: var(--ink); }
+.draft__acts button.is-primary { border-color: transparent; background: var(--accent); color: #fff; font-weight: 600; }
+
+/* ── 语音 ───────────────────────────────────────────────────────────────── */
+/* ⚠️ 整排**定高**。状态文字曾经挂在球下面,那是 flex 列里的真实元素 —— 一出现整排就抬高,
+   输入框和球跟着上下跳(用户实测)。现在它进左边那个盒子(说话时输入框本来就让位给电平条),
+   三种形态共用同一个 42px,高度从此是常数。 */
+.voice { display: flex; align-items: center; gap: 10px; height: 58px; padding: 0 16px;
+  border-top: 1px solid var(--line); }
+.voice__box, .voice__input {
+  flex: 1; min-width: 0; height: 42px; padding: 0 14px;
+  border: 1px solid var(--line2); border-radius: 999px; background: var(--card); color: var(--ink);
+  font: inherit; font-size: 16px; /* ≥16px:iOS 聚焦更小的输入框会放大页面且不缩回来 */
+}
+.voice__box { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--ink3); }
+.voice__input::placeholder { color: var(--ink3); }
+/* 输入框是 `<textarea>`(2026-08-12,为了下面那个多行态)。**没聚焦时它要和原来那颗单行
+   胶囊一模一样**,靠这三条:
+    · `padding: 10px 14px` —— 上面那条给的是 `0 14px`,textarea 不像 input 会自己把单行
+      文字垂直居中,所以这里把 42px 拆成 10 + 20(行高)+ 10 + 2(描边),字正好在中间;
+    · `resize: none` —— 否则 Safari/桌面 Chrome 在右下角画一个可拖的斜纹角,胶囊上很难看;
+    · `overflow: hidden` —— 收起状态只露一行,长内容不许在胶囊里冒出滚动条(多行态才滚)。
+   `line-height` 写死 20px 而不是继承:继承来的 1.5 在 16px 字号下是 24px,一行就撑破 42px。 */
+.voice__input { padding: 10px 14px; line-height: 20px; resize: none; overflow: hidden; }
+
+/* ── 多行态:聚焦即摊开,占满键盘上面那片地方 ────────────────────────────────────
+   (2026-08-12 用户拍板:「输入框聚焦时切到多行模式,占满页面空间(底部是键盘)」。)
+
+   ⚠️ **壳从 grid 换成 flex 列**,只在这个态里。理由是 grid 那份 `grid-template-rows` 里
+   每一格的**序号靠自动放置**决定,而卡片/档位/待发图那三行空着时压根不是 grid item ——
+   于是"输入排是第 7 格"这句话在不同屏上是不同的,想单独把某一格改成 1fr 就必须先知道
+   自己在第几格。flex 列不用知道:谁 `flex:1` 谁吃掉剩下的地方。
+   换 display 是安全的 —— 壳的孩子里**没有一个**带 grid-column / grid-row(那几条都在
+   `.topbar__row` 里面,是另一个 grid)。
+
+   内容区压到 0 用 `flex: 0 1 0` 而**不是** `display:none`:后者会让那一屏的滚动位置在
+   收起时归零(切 tab 已经在用 display 了,再加一路只是多一个丢位置的地方)。`.pane` 自己是
+   滚动容器,所以它的自动最小高度是 0,压得下去。 */
+.shell.is-compose { display: flex; flex-direction: column; }
+/* ⚠️ 上下内边距**必须一起归零**。`flex: 0 1 0` 只把 flex-basis 压到 0,而 border-box 的高度
+   装不进比 padding 还小的值 —— `.pane` 的 12px + 8px 于是留下一条 20px 的空带(探针实测:
+   「内容区该让位到 0(实际 20)」)。左右那 16px 不用管:高度已经是 0,横向没人看得见。 */
+.shell.is-compose > .pane { flex: 0 1 0; padding-top: 0; padding-bottom: 0; }
+/* 输入排吃掉全部剩余空间。
+   ⚠️ **这个态里 `.voice` 从 flex 行换成两列网格**(2026-08-12 用户拍板:「把左侧的图片按钮
+      放在右侧,与发送同一列,位置与输入框顶部对齐」)。收起态仍然是 flex 行 ——「＋」在
+      输入框**左边**那一版一个像素都没动,只有摊开时它才跳到右列顶上。
+      为什么必须换 display:一行 flex 里两颗键只能左右并排,而「同一列」要求它们**上下叠**。
+      不加壳层(不动 main.ts 的 DOM)是刻意的:那颗键在收起态和「明细」共用一个槽位,
+      套一层壳就得把那套此消彼长的规矩在两处各写一份。代价是**视觉顺序和 DOM 顺序不一致**
+      (DOM 里「＋」仍在输入框之前)—— 读屏按 DOM 念,而这颗键的名字在 aria-label 上,
+      念出来仍是「加一张图」,可接受。
+   第一行写死 42px(= 那颗键自己的高):有它没它,输入框的顶都在同一条线上 ——「＋」在待办屏
+   会整个 hidden 掉(paintVoice),那时行是空的但高度照留,框不会往上窜 42px。 */
+.shell.is-compose > .voice {
+  flex: 1 1 auto; height: auto; padding-top: 10px;
+  display: grid; grid-template-columns: minmax(0, 1fr) 42px; grid-template-rows: 42px 1fr;
+  align-items: end;
+}
+/* 输入框**跨两行**:它的顶就是第一行的顶,于是「与输入框顶部对齐」这件事是几何自带的,
+   不靠任何一个手调的偏移量。`.voice__box` 一起摆进来是防守 —— 多行态下按不出录音,但那盒子
+   要是哪天真在这个态露面,不给位置它会被自动放置塞到右列去。 */
+.shell.is-compose > .voice > .voice__input,
+.shell.is-compose > .voice > .voice__box { grid-area: 1 / 1 / 3 / 2; }
+.shell.is-compose > .voice > .pick { grid-area: 1 / 2 / 2 / 3; align-self: start; }
+/* 发送键沉在底边(和收起时同一个位置 —— 摊开这一下只该让框长高,不该让按钮跑到半空)。 */
+.shell.is-compose > .voice > .orb { grid-area: 2 / 2 / 3 / 3; align-self: end; }
+.shell.is-compose .voice__input {
+  align-self: stretch; height: auto; overflow-y: auto;
+  /* 摊开之后不再是胶囊:圆角收成 18px(整块的圆角),内边距给足,读一长段才不挤。 */
+  border-radius: 18px; padding: 12px 14px;
+}
+.voice__lvl { flex: 1; display: flex; align-items: center; gap: 3px; height: 20px; }
+.voice__lvl i { flex: 1; background: var(--accent); border-radius: 2px; height: 20%; transition: height .08s linear; }
+.voice__sec { flex: none; font-variant-numeric: tabular-nums; }
+
+/* ── 加一张图 ─────────────────────────────────────────────────────────────
+   「＋」和球、输入框**等高**(42px)—— 那一排三样东西并排,不等高看着就是一个大一个小
+   (球那条注释里同一个理由)。它是个 44px 见方的可点区域:iOS 的最小触达尺寸,
+   而这颗键旁边就是输入框,小一点就会点开键盘。 */
+.pick {
+  flex: none; width: 42px; height: 42px; border-radius: 50%; padding: 0;
+  border: 1px solid var(--line2); background: var(--card); color: var(--ink2);
+  font-size: 20px; line-height: 1; display: grid; place-items: center;
+  /* 连点两下别缩放页面(它旁边就是输入框,双击缩放一下什么都看不见了)。
+     不写 `none`:那会连"点"一起交给我们自己处理,而这颗键要的只是别双击缩放。 */
+  touch-action: manipulation;
+}
+.pick:active { background: var(--line); }
+
+/* 「明细」= 记下之后直接进详情(只在待办屏露面)。
+   ⚠️ 它**就是 `.pick` 那颗键的另一面**:同一个槽位(输入框左边)、同一身 42px 圆形几何,
+      两者此消彼长(见 main.ts 那段注释)。所以这里**只改颜色**,一个尺寸都不重写 ——
+      重写一份迟早和「＋」漂移,而两颗键换屏时是在同一个位置上互换的,差一像素都看得出来。
+   主色而不是 `--ink2`:「＋」是给这句话加点东西,而这颗键会**真的建出一条待办**并跳走。
+   **禁用态要看得出来**:输入框空着时它按不动(按了会建出一条未命名待办,而远程刻意
+   没有删除,见 shared/remote.ts),灰掉本身就在说"先写一句"。 */
+.voice__more { color: var(--accent); }
+.voice__more:disabled { color: var(--ink3); opacity: .5; }
+
+/* ── 档位胶囊 + 那张面板 ──────────────────────────────────────────────────
+   「这一段用哪个模型、多大力气、动手前问不问你」。**只在某段对话的详情页里出现**,
+   摆在输入排正上方(理由见 main.ts 的 `#optbar`)。
+
+   ⚠️ 这一行**刻意很矮**(28px、11.5px 的字):它是一枚**状态**,不是一颗按钮 —— 平时你
+      余光扫一眼就够,真要改才点开。做成 44px 的大键会和输入排抢注意力,而改档位是几十句话
+      里才发生一次的事。命中区靠上下 padding 撑到 ~34px,拇指点得着。 */
+.optbar {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  padding: 5px 16px 0; border: 0; background: none; color: var(--ink3);
+  font-size: 11.5px; text-align: left; white-space: nowrap;
+}
+/* 模型名单独包一层才截得住:窄屏上该省略的是模型名(它还有 aria-label 兜着),
+   而不是让整行换行 —— 后面那两段和分隔点固定不缩,否则"现在几档"又看不见了。 */
+.optbar__model { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.optbar__sep, .optbar__chev { flex: none; opacity: .55; }
+.optbar__effort, .optbar__mode { flex: none; }
+/* 会花钱的那两档转金 —— 和电脑端 `.picker__btn-effort.is-hot` 同一个判据(HOT_EFFORTS)。 */
+.optbar__effort.is-hot { color: var(--gold); font-weight: 600; }
+.optbar__chev { margin-left: auto; }
+
+/* 面板**贴着底边**:它是从底下那颗胶囊点开的,拇指就在那儿。
+   高度上限 60svh —— 三节加起来比这高就自己滚,而且**一定要露出下面的输入排和那颗胶囊**:
+   前者是"改完接着说一句"的路径(盖住它人会以为这是个模态),后者是**再点一下收起**的唯一
+   把手(盖住它就只能靠切屏关掉)。 */
+.optsmenu {
+  position: fixed; left: 8px; right: 8px; z-index: 60;
+  /* 底下要让开的三样:底部导航 66px(60 + 6 净空)+ 输入排 58px + 档位胶囊那一行 ~30px。
+     ⚠️ 这个数**刻意给宽一点**,而不是精确到像素:算少了就是面板压住输入框(读作模态),
+        算多了只是上面露一条对话内容 —— 两种偏差的代价差着一个量级。安全区那一档另加:
+        `.tabs` 自己那份 padding 在 env 非零的机型上更大,而键盘弹起时(--kb)整个壳会上移。 */
+  bottom: calc(154px + env(safe-area-inset-bottom) + var(--kb, 0px));
+  max-height: 60svh; overflow-y: auto;
+  background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, .26);
+  -webkit-overflow-scrolling: touch;
+}
+.opts { padding: 6px 0 10px; }
+/* 节头:小、灰、左对齐 —— 三节之间靠它分开,不画分割线(线在这么小的面板里只是噪音)。 */
+.opts__sec { display: flex; align-items: baseline; gap: 8px;
+  padding: 11px 14px 4px; font-size: 11.5px; color: var(--ink3); }
+.opts__secn { color: var(--accent); }
+/* 一行一个选项。**和顶栏那个项目下拉是同一套读法**(左边一个勾位、选中的用主色):
+   三处问的都是"选哪个",不该长成三个样。 */
+.opts__row { display: flex; width: 100%; gap: 8px; align-items: flex-start; border: 0;
+  background: none; color: inherit; text-align: left; padding: 10px 14px; min-height: 46px; }
+.opts__row + .opts__row { box-shadow: inset 0 1px 0 var(--line); }
+.opts__row.is-on { color: var(--accent); }
+.opts__label { min-width: 0; }
+.opts__name { display: block; font-size: 14.5px; }
+.opts__row.is-on .opts__name { font-weight: 600; }
+/* 第二行那句小字是**技术名/解释**:小屏上主行只放得下家常话,但两种读法都得在
+   (「放手做」和「自动修改文件,不逐一询问」说的是同一件事,而后者才回答"到底会发生什么")。 */
+.opts__desc { display: block; margin-top: 1px; font-size: 11.5px; color: var(--ink3); line-height: 1.4; }
+/* 用心程度做成一排 chip,不是电脑端那条 8px 点阵的轨道 —— 手指点不准那种点
+   (iOS 最小触达 44px)。
+   ⚠️ **换行,不是横滚**(第一版是 `overflow-x:auto`,真机截图当场证伪:390px 宽的屏上
+      「极致」被切掉一半,读起来像画坏了,而"这一排还能往右滑"没有任何提示)。换行之后
+      窄屏上它变成两行 —— 六档**一个都不藏**,这比省一行高度重要。
+   ⚠️ 内边距 10px 是量出来的:390px 屏上六颗(含三个字的「更仔细」)刚好一行放得下;
+      再宽一点就会挤到第二行去。 */
+.opts__chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 2px 14px 4px; }
+.opts__chip { flex: none; min-height: 38px; padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--line2); background: none; color: var(--ink2); font-size: 13.5px; }
+.opts__chip.is-on { border-color: transparent; background: var(--accent); color: #fff; font-weight: 600; }
+/* 会花钱的两档:没选中时字转金(在说"这一档不一样"),选中了照旧走主色的实心 ——
+   实心块上再换字色只会变得读不出来。 */
+.opts__chip.is-hot { color: var(--gold); }
+.opts__chip.is-hot.is-on { color: #fff; }
+/* 紧跟在模式那一节后面(它解释的就是那一节),所以上下都留一点气 —— 底下那节「模型」
+   的节头会紧接着来。 */
+.opts__note { margin: 9px 14px 2px; font-size: 11.5px; color: var(--ink3); line-height: 1.45; }
+
+/* 待发的那几张:一行横向滚,不换行 —— 换行会把输入排往上顶,而键盘弹着的时候
+   那点高度正是最紧张的。 */
+.attachbar {
+  display: flex; gap: 8px; padding: 8px 16px 0; overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+.attachbar::-webkit-scrollbar { height: 0; }
+.attachbar .chip {
+  flex: none; position: relative; width: 54px; height: 54px; border-radius: 10px;
+  overflow: hidden; background: var(--line); border: 1px solid var(--line2);
+}
+.attachbar .chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* 还在传:压暗 + 慢呼吸。**刻意不用转圈** —— 54px 里再塞一颗 spinner 就看不清图了,
+   而"这张还没好"只需要被感觉到,不需要被读出来。 */
+.attachbar .chip.is-wait img { opacity: .45; }
+.attachbar .chip.is-wait { animation: sel-wait 1.2s ease-in-out infinite; }
+@keyframes sel-wait { 50% { opacity: .6; } }
+/* 传失败:红框 + 一枚「×」。原因挂在 title 上(手机上长按能看见),而**这张图不会被发出去**
+   —— `ids()` 只给传完的那几张。 */
+.attachbar .chip.is-bad { border-color: var(--bad); }
+.attachbar .chip.is-bad b {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  color: var(--bad); font-size: 22px; background: color-mix(in srgb, var(--bg) 55%, transparent);
+}
+/* 那枚「✕」:**圆的、小的、半透明**。方角 + 22px 的实心黑块在 54px 的缩略图上占掉整个
+   右上角(截图上几乎读成"这张图坏了"),而它只是个撤销键。缩到 18px 圆点之后仍然点得着 ——
+   手指落在缩略图右上角那一片,而这颗键的命中区靠 padding 往外扩了一圈。 */
+.attachbar .chip button {
+  position: absolute; top: 3px; right: 3px; width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 50%; font-size: 10px; line-height: 18px;
+  background: rgba(0, 0, 0, .45); color: #fff; backdrop-filter: blur(2px);
+}
+
+/* Siri 球 —— 桌面端那颗(.butler-orb)的放大版,同一套配色,不另造。 */
+.orb {
+  /* 和输入框**等高**(42px)—— 它们并排,不等高看着就是一个大一个小。 */
+  flex: none; width: 42px; height: 42px; border-radius: 50%; border: 0; padding: 0;
+  background: #171233; position: relative; box-shadow: 0 2px 10px rgba(98, 71, 201, .34);
+  transition: transform .16s ease, box-shadow .16s ease;
+  /* ⚠️ 这两条缺一不可,少了就是按住时冒出一个亮方块(用户实测截图):
+     · isolation —— 里面三颗是 mix-blend-mode:screen,没有独立层叠上下文时它们会跟**页面
+       背景**混色,浅色主题下 screen 出来接近白;
+     · clip-path —— `overflow:hidden` + 圆角对**被合成到独立层**的子元素(blur,加上按住时
+       父元素 transform:scale)裁不干净,那块方形正是没被裁掉的模糊包围盒。 */
+  isolation: isolate;
+  clip-path: circle(50%);
+  touch-action: none; user-select: none; -webkit-user-select: none;
+}
+.orb i { position: absolute; border-radius: 50%; filter: blur(7px); mix-blend-mode: screen;
+  animation: sel-orb 5s ease-in-out infinite; }
+.orb i:nth-child(1) { width: 32px; height: 32px; left: -5px; top: -5px; background: #9f7bff; }
+.orb i:nth-child(2) { width: 26px; height: 26px; right: -5px; top: 3px; background: #e86aa6; animation-delay: -1.5s; }
+.orb i:nth-child(3) { width: 29px; height: 29px; left: 0; bottom: -7px; background: #4fc3f7; animation-delay: -3s; }
+@keyframes sel-orb {
+  0%, 100% { transform: translate(0, 0) }
+  33% { transform: translate(7px, -5px) }
+  66% { transform: translate(-5px, 6px) }
+}
+.orb.is-listen { transform: scale(1.08); box-shadow: 0 0 0 5px var(--accent-soft), 0 2px 14px rgba(98, 71, 201, .5); }
+.orb.is-listen i { animation-duration: 1.5s; }
+.orb.is-busy { box-shadow: 0 0 0 4px var(--accent-soft); }
+.orb.is-busy i { animation-duration: .9s; }
+
+/* ── 多行态:同一颗键当**发送**用(2026-08-12)────────────────────────────────────
+   手已经在键盘上了,「按住说话」在这个时刻没有意义。
+   球里那三颗光斑收掉、换成一支箭头 —— 保留球体本身(同一个位置、同一身几何、同一抹主色),
+   所以它读作"这颗键换了功能",不是"这里凭空多了一颗键"。
+   `.orb__send` 平时 `display:none`:留着一个透明的箭头会在球的光斑上留下一块暗影。 */
+.orb__send { display: none; }
+.orb.is-send { background: var(--accent); box-shadow: 0 2px 10px rgba(98, 71, 201, .34); }
+.orb.is-send i { display: none; }
+.orb.is-send .orb__send {
+  display: grid; place-items: center; position: absolute; inset: 0;
+  color: #fff; font-size: 21px; font-weight: 700; line-height: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb i, .msg--note.is-run::before { animation: none; }
+  /* 呼吸停掉,但**那颗点必须还在**(它是"这一段在等你"的唯一出口)—— 所以只关 animation,
+     不动颜色和尺寸,静止的琥珀点照样读得出来。 */
+  .crow__wait { animation: none; }
+  .fading { animation-duration: .01s; }
+  /* ⚠️ 品牌发丝**不能只把 animation 关掉**:那会让高光那层停在 -50%(= 左边一坨亮斑
+     不动),比不关更难看。关掉动效时"她在忙"只剩亮度这一条通道 —— 整条满色、静止。 */
+  .brandline--work {
+    animation: none;
+    background: linear-gradient(90deg, var(--accent), var(--gold) 78%, transparent);
+  }
+}
+
+/* ── 权限卡 ─────────────────────────────────────────────────────────────
+   ⚠️ **2026-08-09 从"盖住整屏的浮层"改成壳里的一行**(用户拍板)。原来 `position:fixed;
+   inset:0` + `#0006` 的遮罩,理由是"agent 卡在那儿等你、而你可能在别的屏上"。那条理由
+   本身没错,但代价更硬:要答她那一句,人几乎总得先看看聊天记录 —— 而这张卡恰恰把上文
+   挡死了。现在它是 `.shell` 这个 grid 里的一行(见 main.ts 的 `#sheet`),内容区(1fr)
+   自己让出这么高;卡只在它自己那一段的详情页里出现,别的屏由列表上那颗呼吸点提示。
+   ⚠️ 键盘让位那条**不用再写在这儿**:壳自己有 `padding-bottom: var(--kb)`,这一行在壳里,
+      跟着一起被抬上来(原来它在壳外面,所以得自己算一遍)。 */
+.sheetwrap { display: none; }
+.sheetwrap.is-on {
+  display: block; background: var(--card);
+  border-top: 1px solid var(--line2); box-shadow: 0 -6px 18px rgba(0, 0, 0, .1);
+}
+/* 上限 44svh:**一定要给聊天记录留下大半屏** —— 这次改动的全部目的就是那半屏。
+   卡比这高就自己滚(选项多的那种问答确实会超)。 */
+.sheet { max-height: 44svh; overflow-y: auto; padding: 13px 14px; }
+/* 标题和那颗「收起」并排。标题占满、按钮定宽 —— 长标题换行时按钮不会被挤出去。 */
+.sheet__bar { display: flex; align-items: flex-start; gap: 8px; }
+/* 收起来先看聊天记录。44px 见方是 iOS 的最小点击尺寸;`margin` 那两个负值把它的**视觉**
+   位置拉回标题那一行(点击区照旧是 44px),否则这颗键会把卡顶开一大截。 */
+.sheet__fold { flex: none; width: 44px; height: 44px; margin: -12px -12px -12px 0;
+  border: 0; background: none; color: var(--ink3); font-size: 17px; line-height: 1; }
+/* 折起来的样子:一行。**它仍然占着这一行** —— 折叠不等于答过了,agent 还停在那儿等,
+   而一张"看不见也没被答掉"的卡是这条链路上最坏的失效。左边那颗点和列表里的是同一个
+   (`.crow__wait`),两处说的是同一件事。 */
+.sheet--fold { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 46px;
+  padding: 0 14px; border: 0; background: none; color: inherit; text-align: left; }
+.sheet__foldt { flex: 1; min-width: 0; font-size: 13.5px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet__folda { flex: none; font-size: 12.5px; color: var(--accent); font-weight: 600; }
+.sheet__head { flex: 1; min-width: 0; font-weight: 600; margin-bottom: 10px; overflow-wrap: anywhere; }
+.sheet__head.is-danger { color: var(--bad); }
+/* 危险的那一下要看得见**是什么命令** —— 一句"运行一个命令"等于让你闭着眼睛点同意。 */
+.sheet__detail { margin: 0 0 13px; padding: 10px; max-height: 32svh; overflow: auto;
+  background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 10px;
+  font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  white-space: pre-wrap; overflow-wrap: anywhere; }
+/* 方案确认(ExitPlanMode)的正文 —— 同一个容器壳(背景/圆角/滚动),但字体和排版
+   交给 `.md`(和她的回话共用同一套 markdown 版式),不是等宽字的原始技术细节。 */
+.sheet__plan { margin: 0 0 13px; padding: 10px 12px; max-height: 40svh; overflow: auto;
+  background: color-mix(in srgb, var(--ink) 6%, transparent); border-radius: 10px;
+  font-size: 14px; }
+.sheet__acts { display: grid; gap: 8px; }
+.sheet__acts button { min-height: 46px; border-radius: 11px; border: 1px solid var(--line2);
+  background: none; color: var(--ink); font-size: 15px; padding: 6px 10px; }
+.sheet__acts button.is-primary { border-color: transparent; background: var(--accent); color: #fff; font-weight: 600; }
+.sheet__acts small { display: block; color: var(--ink3); font-size: 11.5px; margin-top: 1px;
+  overflow-wrap: anywhere; }
+.sheet__note { text-align: center; font-size: 11.5px; color: var(--ink3); margin: 11px 0 0; }
+.sheet__q { margin-bottom: 14px; }
+.sheet__q > div:first-child { margin-bottom: 8px; }
+.sheet__q button { width: 100%; min-height: 44px; margin-bottom: 6px; border-radius: 10px;
+  border: 1px solid var(--line2); background: none; color: var(--ink); font-size: 14.5px; }
+/* 选中的那颗要**看得出来**:多题卡和多选题是"先点、后发",中间这段时间里界面得说清
+   已经选了什么(点完就发的单题卡看不到这个状态,那种情况下卡当场就没了)。 */
+.sheet__q button.is-on { border-color: transparent; background: var(--accent); color: #fff; font-weight: 600; }
+/* 还没选满时「发出去」是灰的 —— 不是藏起来:人得看见"还差点什么",而不是找不到那颗键。 */
+.sheet__acts button[disabled] { opacity: .45; }
+
+/* ── 项目下拉 ───────────────────────────────────────────────────────────── */
+/* ⚠️ `max-width` 是必须的:宽度是由内容撑的(auto),而项目名 + 引擎徽标能很长 ——
+   没有它,下拉会从右边一路长过屏幕左沿(fixed + right 定位,长出去的那头看不见)。
+   ⚠️ **`max-height` + `overflow-y: auto` 是必须的**(2026-09-05 用户实测):项目一多,
+   这张单子(`position: fixed`,不在文档流里)会长过屏幕底边 —— 之前只有 `overflow: hidden`
+   又没有自己的高度上限,单子的真实高度本来就等于内容高度,`overflow:hidden` 根本没东西可裁,
+   下半截项目就直接杵在屏幕外,连滚动手柄都没有。真机上摸到的"上下滑得动但很难用、方向
+   有时是反的",滚的其实不是这张单子——是手指划穿它、划到了背后那条真正能滚的会话列表上,
+   两边谁在动全看那一下指头落在哪根像素上。同 `.optsmenu` 那条(见下面),给它自己的滚动区间
+   它就不再是穿透的了。 */
+.projmenu { position: fixed; right: 12px; top: 84px; z-index: 60; min-width: 190px;
+  max-width: calc(100vw - 24px);
+  max-height: 60svh; overflow-y: auto; -webkit-overflow-scrolling: touch;
+  background: var(--card); border-radius: 12px; border: 1px solid var(--line);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .22); }
+.projmenu button { display: flex; width: 100%; gap: 8px; align-items: center; border: 0;
+  background: none; color: var(--ink); padding: 12px 13px; text-align: left; font-size: 15px; }
+.projmenu button + button { box-shadow: inset 0 1px 0 var(--line); }
+.projmenu button.is-on { color: var(--accent); font-weight: 600; }
+/* 「全部」和下面那些不是同一类(一个是"不筛",其余是"筛哪个")—— 隔一道实线,不是发丝。 */
+.projmenu button.is-sep { box-shadow: inset 0 -1px 0 var(--line2); }
+.projmenu button.is-sep + button { box-shadow: none; }
+.projmenu__tick { width: 15px; flex: none; }
+.projmenu__n { margin-left: auto; font-size: 11.5px; color: var(--ink3); font-variant-numeric: tabular-nums; }
+/* 引擎徽标(H6):这个项目跑在**别的**执行引擎上 —— 就地那台不画(见 chat-view 的 `engineOf`)。
+   ⚠️ 中性色不是主色,同 `.card__tag` 那条:它是一个**说明**("这堆活儿在 VM 里跑"),
+      不是一个能按的东西。整行是 flex,所以 `flex: none` + 省略号:引擎名可以很长
+      (「Colima 执行节点」),让它挤掉项目名或把整张下拉顶出屏幕都是错的。 */
+.projmenu__eng, .sendproj button .projmenu__eng {
+  flex: none; max-width: 44%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 1px 7px; border-radius: 999px; background: var(--line); color: var(--ink3);
+  font-size: 10.5px; font-weight: 600; letter-spacing: .02em;
+}
+
+/* 真机读数(只有 URL 带 #dbg 时才存在)。刻意丑、刻意压在最上面:它是取证用的,不是界面。 */
+/* ⚠️ **钉在上边、不钉下边**(2026-08-05 用户实测:原来钉在底下,键盘一弹就整块躲到键盘
+   背后 —— 而"键盘弹起时的读数"恰恰是这块面板唯一要取的证,等于把工具放在了它唯一用不上
+   的地方,和当年"只做 `#dbg` 不做长按"是同一个错)。
+   ⚠️ 刻意**不用 `var(--kb)` 去让位**:那个变量本身就是待验的东西,拿它给自己的示波器定位,
+   一旦它错了,面板就跟着一起消失、连"它错了"都看不见。上边是键盘永远够不到的地方。
+   代价:盖住内容区最上面几行 —— 一块只在排查时存在 0.7 秒长按调出来的面板,认了。
+   `top` 那一档躲开顶栏(`max(8px, sat) + 21px*1.6 + 8px` ≈ 50px),好让长按的手不落在它上面。 */
+.dbg { position: fixed; left: 6px; top: calc(52px + env(safe-area-inset-top)); z-index: 90;
+  padding: 6px 8px; border-radius: 8px; background: rgba(0, 0, 0, .78); color: #0f0;
+  font: 10px/1.35 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre;
+  pointer-events: none; }
+
+/* 对话里的图。**先画占位再换上** —— 取图要带 Authorization,只能 fetch 成 blob(见 img.ts),
+   而渲染是同步的。占位有确定的尺寸,所以图回来时版式不跳。 */
+.shots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* 缩略图的规则**和电脑端一致**(那边是 `.msg__thumb img`:height 固定 + width:auto +
+   object-fit:contain):**高度固定、宽度按原图比例**,所以竖图不会被裁成方块。
+   ⚠️ 之前是 `<i>` + 背景图 `cover` —— 背景图给不出原始宽高比,只能裁,那正是用户说的
+   "和电脑端不一致"。现在是真 `<img>`(见 chat-view 的 msgHtml / img.ts)。
+   64px 而不是电脑端的 38px:手机上要点得开、也要看得出画的是什么。 */
+.shot {
+  display: block; height: 64px; width: auto; max-width: 60%;
+  object-fit: contain; border-radius: 8px; background: color-mix(in srgb, var(--ink) 10%, transparent);
+  /* 点得开(见 lightbox.ts)。手机上看不见光标,但这份页面在电脑浏览器里也开;
+     `tap-highlight` 是 iOS 上唯一的"我点着了"的反馈 —— 关掉它等于让这一下没有回应。 */
+  cursor: zoom-in;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 30%, transparent);
+}
+/* 还没取回来的时候 `<img>` 没有 src,宽度会塌成 0 —— 给它一个占位的方块,
+   于是图回来时版式只在宽度上微调,不会整段跳。 */
+.shot:not(.is-loaded) { width: 86px; }
+
+/* ── 点开的大图 ─────────────────────────────────────────────────────────────
+   64px 的缩略图只够看出"是张截图",看不出写了什么(见 lightbox.ts 的文件头)。
+
+   ⚠️ z-index 45 = **在权限卡(50)底下**,这是刻意的:她此刻卡在那儿等你答,而你只是在看图 ——
+   卡来了就该盖住图;答完了图还在。 */
+.lbox { position: fixed; inset: 0; z-index: 45; background: rgba(0, 0, 0, .92); }
+/* 作者样式里一旦写了 display,`hidden` 就压不住了 —— 这里没写,但显式钉一条,
+   免得以后有人给 .lbox 加 flex 时把整块浮层变成"永远开着"。 */
+.lbox[hidden] { display: none; }
+/* 放大之后靠**原生滚动**平移(没自己做惯性/边界那套,理由在 lightbox.ts 文件头)。 */
+.lbox__pane { position: absolute; inset: 0; display: flex; overflow: auto; -webkit-overflow-scrolling: touch; }
+/* ⚠️ 居中用 `margin:auto` 而不是 `justify-content:center`:后者在内容溢出时会把**起始的那一边
+   裁掉**且滚不回去(放大之后必然溢出,那正是图的左上角)。 */
+.lbox__img { margin: auto; display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+/* 放大那一档:宽度由 JS 按「min(原图宽, 3×当前宽)」算好写进 style —— 这里只把两条上限
+   放开,好让它撑得出去、让 pane 滚得动。 */
+.lbox.is-zoom .lbox__img { max-width: none; max-height: none; height: auto; }
+/* 取图/取不到时的那一句。**不留黑屏** —— "点开一片黑"读起来像 app 坏了,而真相可能只是还在取。 */
+.lbox__say { margin: auto; padding: 0 24px; color: #fff; opacity: .8; font-size: 14px; text-align: center; }
+/* ✕ 是**永远在**的那条退路:放大之后图铺满整屏,"图外那圈黑的"可能一点都不剩。 */
+.lbox__x {
+  position: absolute; top: 10px; right: 10px; width: 40px; height: 40px; border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .3); background: rgba(0, 0, 0, .45); color: #fff; font-size: 17px;
+}
+
+/* ── 点开的那个文件 ──────────────────────────────────────────────────────────
+   会话里那一行文件名点开之后:正文;能渲染的(markdown / html / svg)还多一个「预览」
+   页签,图片和 pdf 则只有渲染出来的样子(见 file-view.ts)。
+
+   ⚠️ z-index 和大图同一档(45)= **在权限卡(50)底下**,理由也一样:她此刻卡在那儿等你答,
+   而你只是在看一个文件 —— 卡来了就该盖住它;答完了文件还在。 */
+.fview { position: fixed; inset: 0; z-index: 45; background: var(--paper);
+  display: flex; flex-direction: column; }
+/* 同 .lbox 那条:显式钉住,免得以后有人给 .fview 加 display 时把浮层变成"永远开着"。 */
+.fview[hidden] { display: none; }
+/* 顶栏让开状态栏。整屏浮层是我们自己画的,`env()` 这一下没人替我们做
+   (index.html 里没有 viewport-fit=cover,所以这里拿到的是 0 —— 留着是为了以后真加上时不用回来找)。 */
+.fview__bar { display: flex; align-items: center; gap: 8px; padding: 10px 12px;
+  padding-top: calc(10px + env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
+.fview__names { flex: 1; min-width: 0; }
+.fview__title { font-size: 14.5px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* 全路径:小、灰。**留尾巴那件事由 JS 做**(file-view.ts 的 tailPath)—— 这里的 ellipsis
+   只是兜底,它是从右边截的,而右边正是文件名。 */
+.fview__sub { font-size: 10.5px; color: var(--ink3); overflow: hidden; white-space: nowrap;
+  text-overflow: ellipsis; }
+/* ⚠️ 这一档里有一个是 `<a>`(「用浏览器打开」)—— 所以居中不能靠 button 自带的那份
+   `text-align: center`,得显式 flex,并且把下划线摘掉。 */
+.fview__act { appearance: none; width: 34px; height: 34px; flex: none; border-radius: 50%;
+  border: 1px solid var(--line); background: none; color: var(--ink2); font-size: 15px;
+  display: flex; align-items: center; justify-content: center; text-decoration: none; }
+/* ⚠️ 上面那条 `display: flex` 会**盖掉** `[hidden]` 自带的 `display: none`(那是 UA 样式,
+   优先级最低)—— 少了这一条,那颗 ↗ 在没有票的时候照样画在那儿,点了是空 href。 */
+.fview__act[hidden] { display: none; }
+.fview__act:active { opacity: .55; }
+.fview__tabs { display: flex; gap: 4px; padding: 8px 12px 0; }
+.fview__tab { appearance: none; border: 0; background: none; padding: 6px 12px; border-radius: 8px;
+  font: inherit; font-size: 13px; color: var(--ink3); }
+.fview__tab.is-on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.fview__body { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch; }
+/* 预览:整块给 iframe。**白底写死** —— 被预览的稿子多半没自己设背景,而这一屏在深色模式下
+   是深的,那些稿子的黑字会落在黑底上(看着像"没渲染出来")。电脑上的预览也是白底。 */
+.fview__frame { display: block; width: 100%; height: 100%; border: 0; background: #fff; }
+/* 源码:行号一列 + 正文一列。**不换行**(`pre` + 横向滚动)—— 代码折行之后行号就对不上了,
+   而"第几行"正是你在手机上核对时唯一的锚。
+
+   字号**跟对话里那份代码块走**(`.md pre` 的 11.5px,上面那节)—— 同一段代码在气泡里和
+   点开之后是两种大小的话,点开这一下读起来像换了个 app。
+
+   ⚠️ 这个数**只有在 iOS 的文字自动放大被关掉时才作数**(见 html 上那条 `text-size-adjust`,
+   文件开头)。2026-08-10 报的"字太大"真凶是那个,不是这里的基数 —— 少了那条,你在这儿写
+   11.5 还是 12 屏幕上都一模一样,别再往下调这个数了。 */
+.fview__src { display: grid; grid-template-columns: auto 1fr; align-items: start;
+  font: 11.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 8px 0 24px; width: max-content; min-width: 100%; }
+.fview__ln { padding: 0 10px 0 12px; color: var(--ink3); text-align: right; user-select: none;
+  position: sticky; left: 0; background: var(--paper); }
+.fview__code { padding-right: 16px; white-space: pre; }
+/* 她读的那一段。⚠️⚠️ 行号那一列是 sticky,靠**不透明的 --paper 底**盖住横滑过来的代码 ——
+   而 --accent-soft 是半透明的(rgba .1)。直接 `background: var(--accent-soft)` 会把那块不透明
+   的底换掉,于是横滑时代码从行号底下透出来。这里改成两层:底下还是 paper,上面叠一张
+   纯色渐变 —— 叠出来的颜色和右边那列(accent-soft 落在 paper 上)恰好一样。 */
+.fview__ln.is-focus { color: var(--accent); background-color: var(--paper);
+  background-image: linear-gradient(var(--accent-soft), var(--accent-soft)); }
+/* 正文那列 `min-width: 100%` 是为了让底色铺满一整行,而不是只包住这行字
+   (`.fview__src` 是 width: max-content 的网格,短行会留一截没上色)。 */
+.fview__code.is-focus { background: var(--accent-soft); min-width: 100%; }
+.fview__say { padding: 24px; color: var(--ink2); font-size: 13.5px; line-height: 1.6; text-align: center; }
+/* 图片 / svg:整张铺在这一屏里,点一下放大到原图宽(见 file-view.ts 的 tapImage)。
+   ⚠️ `.fview__body` 本身是 `overflow: auto` 的滚动容器,所以放大之后**它就是那个能拖的
+   视口** —— 图不需要再套一层。`margin: auto` 让没放大时它上下左右都居中。 */
+.fview__img { display: block; margin: auto; max-width: 100%; max-height: 100%; object-fit: contain; }
+/* 放大档:解开上面那两条上限,宽度由 JS 按原图算(同 .lbox.is-zoom 那条)。 */
+.fview__body.is-zoom .fview__img { max-width: none; max-height: none; height: auto; }
+/* 音视频。`margin: auto` 让它在这一屏里居中(同上面那条图片);video 给黑底,letterbox
+   那两条边该是黑的而不是纸色。audio 是一条控件条,给个上限别让它横着抻满一整屏。 */
+.fview__media { display: block; margin: auto; max-width: 100%; }
+video.fview__media { max-height: 100%; background: #000; object-fit: contain; }
+audio.fview__media { width: calc(100% - 32px); max-width: 420px; }
+/* markdown 渲染出来的那一份。版式全在通用的 `.md` 里(和她的回话共用),这儿只管这一屏
+   的边距和字号 —— 这是一整份文档,不是气泡里的一段话,所以比对话里那处大半号、宽松些。 */
+.fview__md { padding: 14px 16px calc(24px + env(safe-area-inset-bottom)); font-size: 14.5px; line-height: 1.65; }
+
+/* ── 点开的那条待办(详情)─────────────────────────────────────────────────────
+   清单里点一行盖上来的整屏。见 task-sheet.ts。
+
+   ⚠️ z-index 和「点开的文件」「大图」同一档(45)= **在权限卡(50)底下**:她此刻卡在那儿
+   等你答,而你只是在看一条待办 —— 卡来了该盖住它,答完了这一屏还在。 */
+.tsheet { position: fixed; inset: 0; z-index: 45; background: var(--paper);
+  display: flex; flex-direction: column; }
+/* 同 .fview / .lbox 那条:显式钉住,免得以后有人给 .tsheet 加 display 把浮层变成"永远开着"。 */
+.tsheet[hidden] { display: none !important; }
+.tsheet__bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+  padding-top: calc(10px + env(safe-area-inset-top)); border-bottom: 1px solid var(--line); }
+/* ← 是这一屏唯一的退路(右滑返回**够不到这儿** —— 浮层在 .shell 外面,见 task-sheet 文件头①),
+   所以它按 44pt 起步,不是一颗 34px 的小圆点。 */
+.tsheet__back { min-width: 44px; min-height: 44px; border: 0; background: none;
+  color: var(--ink2); font-size: 20px; padding: 0; margin-left: -6px; }
+.tsheet__back:active { opacity: .55; }
+.tsheet__eyebrow { font-size: 11px; letter-spacing: .11em; text-transform: uppercase; color: var(--ink3); }
+/* 底部那 40px 不是给语音那排让位(语音球在 .shell 里,这一屏盖着它)—— 是给 iOS 的手势条,
+   顺带让最后一行别贴着屏幕底边。 */
+.tsheet__body { flex: 1; min-height: 0; overflow: auto; -webkit-overflow-scrolling: touch;
+  padding: 14px 14px calc(40px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px; }
+/* 标题:整屏最大的那行字。输入框**长得不像输入框**(无边框、透明底)—— 一个带框的标题栏会把
+   这一屏读成一张表单,而它其实是"这条待办叫什么"。会议的标题是同一套字、只是不可编辑
+   (**不用 disabled 的输入框**:一个灰掉的框还得让人猜为什么灰,同桌面端 `.tv-title-ro`)。 */
+.tsheet__title, .tsheet__title--ro { font-size: 19px; line-height: 1.35; font-weight: 600; color: var(--ink);
+  border: 0; background: none; padding: 0; width: 100%; font-family: inherit; }
+.tfields { background: var(--card); border-radius: 13px; box-shadow: var(--shadow); padding: 4px 12px; }
+.tfield { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 9px 0; min-height: 44px; }
+.tfield + .tfield { box-shadow: inset 0 1px 0 var(--line); }
+/* 字段名一列定宽 = 右边那些控件左缘对齐。3.6em 装得下「等别人」这三个字。 */
+.tfield__k { flex: none; width: 3.6em; font-size: 12.5px; color: var(--ink3); }
+.tfield__ro { font-size: 14px; font-weight: 600; }
+.tfield__note { font-size: 12.5px; color: var(--ink3); }
+/* 日期控件。iOS 把它渲染成自己那套滚轮,所以**别去改它的内部结构** —— 这里只管字号
+   (15px;16px 以下聚焦时 iOS 会放大页面这条对 date 控件不成立,它不吃那一下)和一个够点的高度。 */
+.tfield__in { flex: 1; min-width: 10em; font: inherit; font-size: 15px; color: var(--ink);
+  border: 1px solid var(--line2); border-radius: 9px; background: none; padding: 7px 9px; min-height: 40px; }
+.tfield__clear { flex: none; border: 0; background: none; color: var(--ink3); font-size: 12.5px;
+  min-height: 40px; padding: 0 4px; }
+/* 状态那一排 chip:横着排、**能换行**。自定义工作流可以有五六档,一行放不下就往下掉 ——
+   不做横向滚:手机上横滚的一排小按钮里有一半是看不见的。 */
+.tchips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* 活跃态 ┊ 完成态 之间那条竖发丝:完成不只是"第 N 个状态",它换一档语义(而且第一个完成态
+   还会推进重复,见 TaskSheet.setState)。同桌面端 `.tv-states__sep`。 */
+.tchips__sep { width: 1px; align-self: stretch; margin: 2px 3px; background: var(--line2); }
+.tchip { min-height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid var(--line2);
+  background: none; color: var(--ink2); font-size: 12.5px; }
+.tchip.is-on { border-color: transparent; background: var(--accent); color: #fff; }
+.tchip:active { opacity: .6; }
+/* 来源那枚图标 + 名字。色档(info / brand-gold / muted)是 `@shared/task-sources` 那份登记表的
+   真值,映射到这一端的变量名只写在这里(同 `.row__src--*`)。 */
+.tsheet__src { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; }
+.tsheet__src svg { width: 16px; height: 16px; }
+.tsheet__src--info { color: var(--info); }
+.tsheet__src--brand-gold { color: var(--gold); }
+.tsheet__src--muted { color: var(--ink3); }
+/* 一小节(标签 / 会议信息 / 备注):小标题 + 内容。小标题和清单里分组那行标题同一套字 ——
+   它们是同一种东西(一块内容叫什么)。 */
+.tsheet__sect { display: flex; flex-direction: column; gap: 7px; }
+.tsheet__label { font-size: 11px; letter-spacing: .11em; text-transform: uppercase; color: var(--ink3); }
+/* 改不了的那几件事说在这儿(会议的镜像字段、重复规则、删除)。**要说清为什么**,
+   不然读者只会以为界面坏了。 */
+.tsheet__hint { margin: 0; font-size: 12px; line-height: 1.6; color: var(--ink3); }
+.tsheet__say { margin: 24px 0; color: var(--ink2); font-size: 13.5px; line-height: 1.6; text-align: center; }
+.tsheet__srcinfo { background: var(--card); border-radius: 13px; box-shadow: var(--shadow);
+  padding: 10px 12px; font-size: 13px; line-height: 1.6; color: var(--ink2); overflow-wrap: anywhere; }
+.tsheet__srcinfo a { color: var(--accent); }
+.ttags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ttag { display: inline-flex; align-items: center; gap: 3px; font-size: 12.5px; color: var(--ink2);
+  border: 1px solid var(--line2); border-radius: 999px; padding: 4px 10px; }
+/* ✕ 撑到 28px:一枚 12px 的字在手机上点不中,而点错的后果是删掉一个标签。 */
+.ttag button { border: 0; background: none; color: var(--ink3); font-size: 12px;
+  min-width: 28px; min-height: 28px; margin: -6px -8px -6px 0; padding: 0; }
+.ttagin { font: inherit; font-size: 15px; color: var(--ink); border: 1px dashed var(--line2);
+  border-radius: 999px; background: none; padding: 4px 12px; min-height: 32px; width: 8em; }
+/* 备注:人写的那块。**不用等宽字**(它是笔记不是代码)。默认给六行 —— 手机上一屏看得见
+   五六行比一个两行的小框有用得多。 */
+.tnotes { font: inherit; font-size: 15px; line-height: 1.6; color: var(--ink); width: 100%;
+  border: 1px solid var(--line2); border-radius: 11px; background: var(--card); padding: 10px 12px;
+  resize: vertical; }

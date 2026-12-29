@@ -1,0 +1,6 @@
+Head:     HEAD Local commit
+
+Cherry commits (2)
++ 766f9ad Local commit
++ d30b7c5 Topic work
+

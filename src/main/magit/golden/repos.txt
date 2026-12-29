@@ -1,0 +1,12 @@
+am                        v1.0-6-gbbfd738                   ~/s/am/
+base                      v1.0-6-gbbfd738                   ~/s/base/
+bisect                    v1.0-3-g650c577                   ~/s/bisect/
+conflict-del              v1.0-7-ga6d640b-dirty             ~/s/conflict-del/
+detached                  v1.0-5-g2a17fdb                   ~/s/detached/
+empty                                                       ~/s/empty/
+merge                     v1.0-6-gbbfd738-dirty             ~/s/merge/
+pick                      v1.0-6-gbbfd738-dirty             ~/s/pick/
+rebase-edit               v1.0-5-g85cd454                   ~/s/rebase-edit/
+rebase                    v1.0-6-gaeb859c-dirty             ~/s/rebase/
+revert                    v1.0-6-gaeb859c                   ~/s/revert/
+sub                       v1.0-7-g4a45a80-dirty             ~/s/sub/

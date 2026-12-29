@@ -1,0 +1,13 @@
+Branches (2)
+@ main3>        <1origin/main Local commit
+  topic           Topic work
+
+Remote fork (../fork.git) (1)
+  main            Second commit
+
+Remote origin (../up.git) (1)
+  main            Upstream only commit
+
+Tags (1)
+  v1.0            Initial commit
+

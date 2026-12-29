@@ -1,0 +1,64 @@
+<!--
+  满幅方形图标 —— 手机端(iOS 主屏 / Android maskable)专用。
+
+  ⚠️ **别把这份和 icon.svg 合成一个。** 两者的画布约定是相反的,而且都不能让:
+  · [icon.svg](icon.svg) 是 **macOS** 版式:艺术体只占 824/1024(~80.5%)、四周留 100px
+    透明边、自己画 `rx=224` 的圆角 —— macOS 的 Dock 和 ⌘Tab **不套遮罩**,图标长什么样就
+    显示什么样,所以圆角和留白必须由图自己带上,否则在 Dock 里会比邻居大一圈。
+  · 这一份是 **iOS** 版式:满幅、方角、**不透明**。iOS 主屏自己套 squircle 遮罩并加高光,
+    给它一张已经带圆角+透明边的图,结果是:四角的透明像素被合成成黑色(老 iOS)或者
+    被再切一刀,再叠上本来就有的 100px 留白 —— 主屏上那颗图标会明显比原生 app 小一圈、
+    四角发暗。**给 iOS 的图标必须满幅**,让系统去切。
+
+  两份的**美术内容完全一样**,只差外框那一层。改画面时两份都要改(就三处:bg / 月牙 / 星芒)。
+
+  maskable 的安全区也已经验过:Android 要求内容落在**直径 80% 的圆**内(以 512,512 为心、
+  半径 409.6)。这份里最远的元素是 (690,296) 那颗大星芒 —— 到圆心 280px,加上 r=60 与
+  stdDeviation=7 的模糊约 347px,仍在圈内。所以同一张图 `purpose: "any maskable"` 两用,
+  不需要再单独做一张缩小版(单独做就等于又造一处会漂移的副本)。
+-->
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="120" y1="60" x2="920" y2="980" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#6D45C9"/>
+      <stop offset="0.5" stop-color="#4330A6"/>
+      <stop offset="1" stop-color="#1E1B4B"/>
+    </linearGradient>
+    <radialGradient id="sky" cx="0.7" cy="0.3" r="0.85">
+      <stop offset="0" stop-color="#8B6DEB" stop-opacity="0.35"/>
+      <stop offset="0.7" stop-color="#8B6DEB" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="moon" x1="300" y1="240" x2="700" y2="720" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFBF0"/>
+      <stop offset="1" stop-color="#FBE3A6"/>
+    </linearGradient>
+    <mask id="cres">
+      <circle cx="520" cy="512" r="258" fill="#fff"/>
+      <circle cx="648" cy="418" r="246" fill="#000"/>
+    </mask>
+    <filter id="halo" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="26"/>
+    </filter>
+    <filter id="twinkle" x="-120%" y="-120%" width="340%" height="340%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <!-- 满幅、方角(rx=0):圆角交给 iOS/Android 的遮罩。 -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <rect width="1024" height="1024" fill="url(#sky)"/>
+
+  <!-- Soft lunar halo, then the crescent (large disc minus an offset disc). -->
+  <g mask="url(#cres)">
+    <circle cx="520" cy="512" r="258" fill="#FDE68A" opacity="0.55" filter="url(#halo)"/>
+    <circle cx="520" cy="512" r="258" fill="url(#moon)"/>
+  </g>
+
+  <!-- Arcane sparkles — the goddess wink, gold like the brand accent. -->
+  <g fill="#FDE68A" filter="url(#twinkle)">
+    <path transform="translate(690 296)" d="M0,-60 Q9,-9 60,0 Q9,9 0,60 Q-9,9 -60,0 Q-9,-9 0,-60 Z"/>
+    <path transform="translate(772 430)" d="M0,-30 Q5,-5 30,0 Q5,5 0,30 Q-5,5 -30,0 Q-5,-5 0,-30 Z"/>
+    <path transform="translate(628 214)" d="M0,-18 Q3,-3 18,0 Q3,3 0,18 Q-3,3 -18,0 Q-3,-3 0,-18 Z"/>
+  </g>
+</svg>

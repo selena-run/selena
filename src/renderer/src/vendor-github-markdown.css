@@ -1,0 +1,11 @@
+/* P3-7 ①(见 设计文档,2026-09-06):把 github-markdown-css
+   的表收进一个具名 cascade layer。`@layer` 的规则是**未分层的规则永远赢过任何分层规则**,
+   不论谁在文档里先出现——这条包过来之后,main.tsx 顶部那条「必须在 styles.css 之前 import、
+   必须在这个文件里」的警告就从"一条必须死记的顺序纪律"变成"浏览器本身保证的事实":
+   styles.css 留在未分层状态,这里的表则被关进 `github` 这个层,styles.css 里同特异度的
+   `.markdown-body` 规则永远赢,不管两边谁先被 import。
+   ⚠️ `@layer` 语句本身(不带 `{}`,只声明顺序)可以出现在任何位置为整份样式表定序,但
+   `@import ... layer(name)` **必须是这份 CSS 文件里最前面的语句**(CSS 规范对 @import
+   的位置限制,连注释都不能在它前面──所以这份文件只干这一件事,理由和取舍写在
+   main.tsx 顶部)。 */
+@import 'github-markdown-css/github-markdown-light.css' layer(github);

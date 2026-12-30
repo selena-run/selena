@@ -507,7 +507,7 @@ describe('权威快照(fetchedAt)—— 2026-12-02 重置券现场', () => {
   const NOW = Date.parse('2026-12-02T06:10:00Z')
   const week = (u: number): UsageWindow => ({ key: 'seven_day', label: 'Weekly · 7 天', utilization: u, resetsAt: WEEK_RESET })
   const five = (u: number): UsageWindow => ({ key: 'five_hour', label: 'Session · 5 小时', utilization: u, resetsAt: '2026-12-02T10:30:00.845599+00:00' })
-  /** 主进程直取的那份。 */
+  /** CLI 记下的权威那份。 */
   const direct = (wk: number, at = NOW - 30_000): AccountUsage => usage([five(16), week(wk)], { fetchedAt: at })
   /** 闲置会话退回的响应头快照:券前冻住的值、而且**不带 five_hour**(CLI `ppr` 的形状)。 */
   const frozenHeaders = usage([week(91)])

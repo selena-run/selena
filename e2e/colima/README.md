@@ -38,7 +38,7 @@ FILE_EXISTS: hello-from-colima
 ## 前置
 
 - colima 在跑(`colima status`);VM 内 node v22.x。
-- VM 内 `~/.claude/.oauth-token` 存在(P0c 的一次交互式订阅鉴权)。
+- VM 里登过 Claude(`~/.claude/.credentials.json` 在):`claude auth login --claudeai`。
 - VM 用户 = `<mac 用户名>.guest`(colima 的默认),执行节点家目录 = `~/selena-node`(= `/home/<mac 用户名>.guest/selena-node`)。
   `deploy-and-run.sh` 按 `id -un` 推出来,`run-e2e.sh` 在 VM 里用 `$HOME`,探针脚本可用 `SELENA_VM_WORK` 覆盖。
 - `run-e2e.sh` 里的 `TOKEN` 是**一次性测试共享密钥**(≥32 字符),不是真实凭证。
@@ -120,12 +120,6 @@ bash e2e/colima/h4g-dispatch.sh
    它不测 VM 里的 git,而 `-A` 把宿主 ssh-agent 的 socket 递进 VM,转发面能小就小。
 3. **`sshConfigLines` 那一趟**(真机每次起节点都往 VM 写一份 `~/.ssh/selena.conf` + 一行 `Include`):
    脚本**不做**。它会改 VM 里用户自己的 ssh 配置,而这里一个 git 操作都没有,写进去纯粹是副作用。
-
-⚠️ 凭据那一句是**条件**注入,方向不能反(B4):`~/.claude/.credentials.json` 在就一个字节都不注入
-env(那是 `claude auth login` 的成果,CLI 自己读文件),只有它不在、而老的 `.oauth-token` 在时才注入
-`CLAUDE_CODE_OAUTH_TOKEN`。env 和文件谁优先**没有实测依据**,所以不赌 —— 无条件注入的下场是哪天那把
-过期的 oat 盖掉刚登好的 credentials.json,症状是「`claude auth status` 说 loggedIn,一说话就
-`Not logged in`」,两个都对着的诊断,没人会想到去怀疑 env。
 
 ## 动态 ssh 端口:永不自己解析
 

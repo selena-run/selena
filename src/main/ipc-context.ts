@@ -40,7 +40,6 @@ import { onAgentPermissionsChanged } from './agent-perm-events'
 import { latestUsage } from './usage-latest'
 import { spawnSuggestGate } from '../shared/prompt-suggest-gate'
 import { matchesAnyToolRule, type GatePerms } from './permission-core'
-import { watchStuck } from './push-stuck'
 import { dismissBanner } from './notify'
 import { promptBannerKey } from '../shared/prompt-banner'
 import type { PreviewRegistry } from './preview'
@@ -215,14 +214,10 @@ function noteMeta(tabId: string, patch: { sessionId?: string; title?: string }):
  *     ⇒ 会话被 `reapSessionsIfNobodyWatching` 当场拆掉,走的是 abort 那条路。)
  *
  *    所以现在**唯一**能让一张卡不等人答就结束的,是 `signal` 中断(点「停一下」、或那段会话
- *    被拆掉)。代价说清楚:一段对话可以无限期停在一张卡上 —— 而④就是为了让你知道它停着。
+ *    被拆掉)。代价说清楚:一段对话可以无限期停在一张卡上。
  *
  * ③ **答掉之后广播一条「已解决」。** 别的屏幕上那张卡要自己撤掉 —— 不撤的话第二个人去点,
  *    收到的是静默无效,卡永远挂在那儿(这是修之前就有的毛病)。
- *
- * ④ **他不在电脑前的话,让手机响一下**(见 {@link watchStuck})。②给的是"卡不会丢",但那
- *    只在他终于走回来时才兑现;卡住的这段时间他**什么信号都没有**。所以这里是整个仓库里
- *    唯一会自己发起推送的地方 —— 打扰与否的全部判据在 push-stuck.ts,不在这儿。
  */
 /** 没人在听时,多久看一眼有没有屏幕上线。**它只管补投,不再是任何期限。** */
 const PARK_POLL_MS = 2000
@@ -266,22 +261,13 @@ function park<T>(
   return new Promise<T>((resolve) => {
     let poll: NodeJS.Timeout | null = null
 
-    // ④ **他不在电脑前的话,手机响一下。** 起哨的位置刻意在 `deliver()` 之前、而且不看它的
-    //    结果:"一块屏都没有"恰恰是最该推的一种(设计文档 那条「后台项目弹卡永久停摆」),
-    //    而手机连上来时 livePrompts() 会把这张卡补投过去 —— 点开通知就能看到它。
-    //    要不要真推、什么时候推,全部判据在 push-stuck.ts。
-    const unwatch = watchStuck(kind, payload)
-
     // Single-settle is enforced by ./pending: every path that settles first removes the
     // entry, and dropPending() reports whether it won the race.
     const finish = (value: T): void => {
       signal.removeEventListener('abort', onAbort)
       if (poll) clearInterval(poll)
-      // ★ 撤哨挂在这儿是**故意的**:finish 是所有结局(答了 / 中断了)的唯一汇合处。
-      //   挂到某一条具体的路上,漏掉的那条就会留一个"卡早就没了还在往手机推"的哨。
-      unwatch()
       // UX-1:失焦时渲染层为这张卡叫过一张系统横幅(App.tsx 的 announcePrompt)。撤它的主路在
-      // 渲染层收到 promptResolved 时;这里是**兜底**,同一个理由挂在 finish:窗口全关了
+      // 渲染层收到 promptResolved 时;这里是**兜底**,挂在 finish 是因为它是所有结局(答了 / 中断了)的唯一汇合处:窗口全关了
       // (macOS 上应用还活着)、卡在手机上答掉 —— 广播没有渲染层接,只有这里还在。幂等,
       // 没叫过 / 渲染层已经撤过都是空转。
       dismissBanner(promptBannerKey(requestId))
@@ -672,8 +658,9 @@ function makeSession(
       requestAnswer: (question: AgentQuestion, signal: AbortSignal): Promise<AgentAnswer> =>
         park<AgentAnswer>(CH.agent.question, 'ask', question.requestId, question, signal, { kind: 'cancel' }),
       // 密码从不进 `agent:question`/`agent:permission-request` 这两条路 —— 它们最终会被写进
-      // Agent SDK 的永久 transcript。`sudoAskpass` 通道不在 REMOTE_CHANNELS 里,天然只投给
-      // 本机窗口(设计文档 §5.4)。
+      // Agent SDK 的永久 transcript。卡片本身和另两种一样投给所有窗口 + 已配对的手机
+      // (`sudo-askpass:request` 在 REMOTE_CHANNELS 里);密码的回程各走各的窄路:桌面是
+      // `sudo-askpass:response`,手机是 `askpass.answer` op(设计文档 §6.4)。
       requestAskpassPassword: (info: SudoAskpassRequest, signal: AbortSignal): Promise<string | null> =>
         park<string | null>(CH.sudoAskpass.request, 'askpass', info.requestId, info, signal, null)
     }

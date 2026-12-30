@@ -18,8 +18,8 @@
 //   ARCHIFY_BIN=/path/to/archify.mjs node scripts/archify-build.mjs   # 手动指定
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -70,6 +70,19 @@ if (!archifyBin) {
   process.exit(1);
 }
 
+/**
+ * 交给 archify 的那份源。archify 见到 `sources[]` 就要求 `meta.repository`(一个和 origin 对得上的
+ * GitHub 地址),没有就拒绝出图 —— 所以没写 `meta.repository` 的图,去掉 `sources` 再交给它。
+ * `.json` 里的 `sources` 不动,`check-staleness.mjs` 要用。
+ */
+function specForArchify(spec, jsonPath, tmpDir) {
+  if (spec.meta?.repository || !spec.components?.some((c) => c.sources)) return jsonPath;
+  const components = spec.components.map(({ sources, ...rest }) => rest);
+  const stripped = path.join(tmpDir, path.basename(jsonPath));
+  writeFileSync(stripped, JSON.stringify({ ...spec, components }, null, 2));
+  return stripped;
+}
+
 const filterPrefixes = process.argv.slice(2);
 const files = readdirSync(ARCH_DIR)
   .filter((f) => f.endsWith('.json') && !f.endsWith('.visual-check.json') && f !== 'revisions.json')
@@ -83,6 +96,7 @@ if (files.length === 0) {
 
 let ok = 0;
 let failed = 0;
+const tmpDir = mkdtempSync(path.join(tmpdir(), 'archify-build-'));
 
 for (const file of files) {
   const jsonPath = path.join(ARCH_DIR, file);
@@ -102,7 +116,7 @@ for (const file of files) {
     continue;
   }
   const outputPath = path.join(REPO_ROOT, output);
-  const args = ['deliver', diagramType, jsonPath, outputPath, '--quality', spec.meta?.quality_profile || 'showcase', '--json'];
+  const args = ['deliver', diagramType, specForArchify(spec, jsonPath, tmpDir), outputPath, '--quality', spec.meta?.quality_profile || 'showcase', '--json'];
   if (diagramType === 'architecture') args.push('--repo-root', REPO_ROOT);
   console.log(`→ ${file} (${diagramType}) …`);
   try {
@@ -114,6 +128,7 @@ for (const file of files) {
   }
 }
 
+rmSync(tmpDir, { recursive: true, force: true });
 console.log('');
 console.log(`完成:${ok} 张成功,${failed} 张失败。`);
 if (failed > 0) process.exit(1);

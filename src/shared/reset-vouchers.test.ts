@@ -48,10 +48,14 @@ describe('parseResetVouchers', () => {
     expect(r?.vouchers).toHaveLength(1)
   })
 
-  it('账号侧不合格 / 没有 cedar_ember / grants 为空 = 合法的「没有券」(空单,不是 null)', () => {
+  it('账号侧不合格 / grants 为空 = 合法的「没有券」(空单,不是 null)', () => {
     expect(parseResetVouchers({ cedar_ember: { eligible: false, ineligible_reason: 'tier', grants: [] } }, NOW)?.vouchers).toEqual([])
-    expect(parseResetVouchers({ five_hour: {} }, NOW)?.vouchers).toEqual([])
     expect(parseResetVouchers({ cedar_ember: { eligible: true } }, NOW)?.vouchers).toEqual([])
+  })
+
+  it('★ 没有 cedar_ember / 是 null = 不知道(会话查用量时恒是这样),不能读成「没有券」', () => {
+    expect(parseResetVouchers({ five_hour: {} }, NOW)).toBeNull()
+    expect(parseResetVouchers({ five_hour: {}, cedar_ember: null }, NOW)).toBeNull()
   })
 
   it('★ 服务端说「是你这个请求不合格」(surface / cli_version)= null,不能读成「没有券」', () => {

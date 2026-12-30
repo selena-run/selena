@@ -19,7 +19,7 @@
 // fully VPN-proof — and is honored regardless of the privacy toggle (it's explicit input,
 // not geolocation).
 //
-// NETWORK NOTE (CLAUDE.md "唯一联网点 = Anthropic 推理"): these are OPTIONAL, key-free,
+// NETWORK NOTE: these are OPTIONAL, key-free,
 // silently-degrading GETs, gated by `allowLocationWeather` for the auto path. Every
 // failure is swallowed → the feature degrades to just { dateKey, weekdayLabel }. Nothing
 // is stored or forwarded beyond shaping today's chips + weather line.

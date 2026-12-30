@@ -47,7 +47,7 @@ describe('ownerOf · 一个说明符落在 src/ 的哪个顶层目录', () => {
 
   it('两个别名', () => {
     expect(ownerOf('@renderer/ui-shared', 'src/renderer/src/a.tsx')).toBe('renderer')
-    expect(ownerOf('@shared/pinyin', 'src/mobile/src/a.ts')).toBe('shared')
+    expect(ownerOf('@shared/pinyin', 'src/renderer/src/a.ts')).toBe('shared')
   })
 
   it('第三方 / node 内置 / 资源 ⇒ null(判据不管它们,它们由 package-lock.json 那条看着)', () => {
@@ -68,10 +68,10 @@ describe('scopeViolations · 判据的前提还成不成立', () => {
     expect(bad[0]).toMatchObject({ from: 'main', owner: 'renderer', spec: '../renderer/src/helper' })
   })
 
-  it('★ 别名那条路也抓得到(mobile 引 @renderer,src/mobile/src/boundary.test.ts 守的同一件事)', () => {
-    const bad = scopeViolations([file('src/mobile/src/scan.ts', `const m = await import('@renderer/ui-shared')`)])
+  it('★ 别名那条路也抓得到(main 引 @renderer)', () => {
+    const bad = scopeViolations([file('src/main/scan.ts', `const m = await import('@renderer/ui-shared')`)])
     expect(bad).toHaveLength(1)
-    expect(bad[0]).toMatchObject({ from: 'mobile', owner: 'renderer' })
+    expect(bad[0]).toMatchObject({ from: 'main', owner: 'renderer' })
   })
 
   it('★ shared 引了某个具体 target ⇒ 抓到。shared 是公共的,它反过来依赖谁都会污染所有人', () => {
@@ -85,7 +85,7 @@ describe('scopeViolations · 判据的前提还成不成立', () => {
       scopeViolations([
         file('src/main/x.ts', `import { a } from '../shared/logs'`),
         file('src/renderer/src/y.tsx', `import { b } from '../../shared/logs'`),
-        file('src/mobile/src/z.ts', `import { c } from '@shared/pinyin'`)
+        file('src/preload/z.ts', `import { c } from '@shared/pinyin'`)
       ])
     ).toEqual([])
   })

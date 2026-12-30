@@ -7,11 +7,11 @@
 //   ① tooling      colima / limactl 装了吗、这个 profile 的 VM 在什么状态、宿主 agent 里有 key 吗
 //   ② vm           colima start -p <profile> --cpu/--memory/--disk --vm-type vz --mount-type virtiofs
 //   ③ runtime      VM 里装 node / Claude CLI / 执行节点依赖(apt 和 npm 指到国内源)
-//   ④ auth         VM 内 `claude auth login --claudeai` → 你在 mac 浏览器授权 → 把 code 粘回来
+//   ④ auth         给一条 ssh 命令,人在自己的终端里跑完登录;这里只用 `claude auth status` 验收
 //   ⑤ node         推 bundle + 起隧道 + 等 health(直接复用运行时连节点那条路,不另写一套)
 //
 //   ⚠️ ④ 在 ⑤ 前面不是随便排的:用 Claude 登录的那条引擎记录,⑤ 会先查 ④ 的产出(`.credentials.json`),
-//      而 ④ 只裸 ssh 跑一条 CLI、不要 ⑤ 的任何东西。反着排的话向导会按顺序把人领进一个必然失败的步骤(见
+//      而 ④ 只要能 ssh 进去,不要 ⑤ 的任何东西。反着排的话向导会按顺序把人领进一个必然失败的步骤(见
 //      `ProvisionStep` 上那段)。**这份编号是唯一的一套**,渲染层、IPC 注释、`colima-node` 的
 //      修复提示都按它写 —— 以前四套编号并存,人照着提示找步骤只会绕圈。
 //
@@ -36,12 +36,11 @@
 //   它证明的是「装了」,不是「colima 找得到」。在终端手敲同一条命令也成功(zsh 的 PATH 是全的),
 //   所以这个坑只在 GUI 启动的 Electron 里出现。收口在 `run()`:**所有**子进程都拿增广 PATH。
 //
-// ── 第 ④ 步的进程要跨两次 IPC 活着 ─────────────────────────────────────────────────
-//   `claude auth login` 是个交互 prompt:先吐 URL,人去浏览器,再把 code 粘回它的 stdin。
-//   中间隔着人的几十秒,所以那个 ssh 子进程按 vmKey(哪台机器)存在模块级 `authSessions` 里。
-//   有 TTL 兜底(见 AUTH_TTL_MS):向导关了/人走了,别在系统里留一条 ssh。
+// ── 第 ④ 步只给命令,不代跑 ───────────────────────────────────────────────────────────
+//   订阅登录 Selena 不经手:授权地址和 code 都只在人自己的终端里出现,
+//   和本机登录框(claude-auth.ts 的 `loginCommand`)是同一条规矩。
 
-import { spawn, type ChildProcess } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { augmentedPath, resolveTool } from '../bin-path'
@@ -50,8 +49,6 @@ import {
   clearNodeCooldown,
   colimaBackend,
   colimaCwdRoot,
-  colimaSshConfig,
-  colimaSshHost,
   forgetClaudeLogin,
   resolveColimaTarget
 } from './colima-node'
@@ -68,12 +65,6 @@ const LIMA_HOME = join(homedir(), '.colima/_lima')
 
 /** 单条命令的输出上限(字节)。超了截断并注明 —— 一次 `colima start` 拉镜像能刷出很多行。 */
 const MAX_OUTPUT = 16 * 1024
-
-/**
- * 一条 `claude auth login` 会话最多挂多久。人去浏览器授权 + 粘回来,五分钟很宽裕;
- * 超时就杀掉那条 ssh —— 向导被关掉/人走开时不留残留进程。
- */
-const AUTH_TTL_MS = 5 * 60 * 1000
 
 // VM 参数的默认值与合法区间搬到了 `shared/harness.ts`(设置页要拿它当表单初值,而 renderer
 // import 不了这个文件 —— 它 import 了 `node:child_process`)。这里原样 re-export:main 侧和
@@ -165,20 +156,11 @@ export function parseSshAddList(raw: string, exitCode: number): number {
 }
 
 /**
- * 剥掉终端转义序列。**第 ④ 步非有不可** —— 实测(2026-08-24,VM 内 claude 2.1.240)它把
- * authorize URL 发成 **OSC-8 超链接**:
- *
- * ```
- * ESC ] 8 ; ;  <URL>  ESC \      <可见文本(还是那个 URL)>      ESC ] 8 ; ;  ESC \
- * ```
- *
- * 于是同一个 URL 在字节流里出现**两次**,而且两份紧邻(中间只隔一个 `ESC \`)。剥掉 OSC
- * 之后剩下可见那一份,正好一个。顺带也覆盖「将来某个版本改成普通打印」:那时这一步什么都不剥,
- * 后面的正则照样只匹配到一个。
+ * 剥掉终端转义序列(颜色、光标、OSC-8 超链接):工具的输出要原样显示,也要拿来解析。
  *
  * ⚠️ ESC / BEL 用 `String.fromCharCode` 造,两个理由都是吃过的亏:
  *    ① 写进正则字面量的 ESC(U+001B)是个**源码里看不见**的控制字节 —— 谁的编辑器或格式化器
- *      把它吃掉,这一段就静默失效,而症状是「向导拿不到授权 URL」,没人会往这儿找;
+ *      把它吃掉,这一段就静默失效;
  *    ② eslint 的 `no-control-regex` 会把含控制字符的正则字面量判成 error。
  *    连反斜杠 u 那种转义写法也不用:它一样容易在复制粘贴的路上被求值成真字节。
  *    `fromCharCode(0x1b)` 是纯 ASCII,怎么搬都不会变形。
@@ -194,37 +176,6 @@ const ESC2_RE = new RegExp(`${ESC}[@-Z\\\\-_]`, 'g')
 
 export function stripAnsi(s: string): string {
   return s.replace(OSC_RE, '').replace(CSI_RE, '').replace(ESC2_RE, '')
-}
-
-/**
- * 从 `claude auth login` 的输出里抠出授权 URL。拿不到回 null(**不猜** —— 给一个拼错的 URL
- * 比不给更糟:人在浏览器里授权成功了,code 却换不出 token)。
- *
- * 实测原文:
- * ```
- * Opening browser to sign in…
- * If the browser didn't open, visit: <OSC8>https://claude.com/cai/oauth/authorize?code=true&client_id=…&state=…
- * Paste code here if prompted >
- * ```
- * ★ 那个 `?code=true` 里的 `code` **不是**要粘回来的 code,别看错。
- *
- * ★★ 为什么匹配到之后还要在第二个 `https://` 处截断:OSC-8 那两份 URL 在字节流里是**紧邻**的
- *    (`…&state=XXXhttps://claude.com/…`),中间只隔一个 `ESC \`。`stripAnsi` 正常工作时不会留下
- *    这种情况,但万一将来的版本改了转义形状、或者 stripAnsi 漏了一种,`\S+` 就会一口吞掉两份
- *    拼成一个死 URL —— 而它看起来完全正常。这道截断让那种情况退化成"只是多带了个 state",仍然可用。
- */
-export function parseAuthUrl(raw: string): string | null {
-  const clean = stripAnsi(raw)
-  const m = /https:\/\/[a-z0-9.-]*claude\.com\/[^\s'"]*oauth\/authorize\?\S+/i.exec(clean)
-  if (!m) return null
-  const url = m[0]
-  const second = url.indexOf('https://', 8)
-  return second > 0 ? url.slice(0, second) : url
-}
-
-/** `claude auth login` 已经在等粘 code 了吗(实测那句 prompt 后面没有换行,所以只能靠子串判)。 */
-export function awaitingCode(raw: string): boolean {
-  return /paste code here/i.test(stripAnsi(raw))
 }
 
 /**
@@ -763,152 +714,32 @@ export async function deployNode(harness: Harness): Promise<ProvisionResult> {
   }
 }
 
-// ── ④ VM 内 claude auth login(跨两次 IPC 的那条)────────────────────────────────
-
-interface AuthSession {
-  child: ChildProcess
-  /** 从起进程到现在的全部输出(原始字节,取用时才剥转义)。第二次 IPC 要在里面找 URL / prompt。 */
-  buf: string
-  timer: NodeJS.Timeout
-}
-/** vmKey → 在途的授权会话。**按台**:登录文件是那台机器的,两台机器可以同时授权。 */
-const authSessions = new Map<string, AuthSession>()
-
-/** 杀掉某台机器的在途授权(幂等)。向导关掉、重来、或 TTL 到点都走这里。 */
-export function cancelAuth(vmKey: string): void {
-  const s = authSessions.get(vmKey)
-  authSessions.delete(vmKey)
-  if (!s) return
-  clearTimeout(s.timer)
-  try {
-    s.child.kill('SIGTERM')
-  } catch {
-    // 已经退了
-  }
-}
-
-/** app 退出兜底:别在系统里留一条等着粘 code 的 ssh。 */
-export function cancelAllAuth(): void {
-  for (const vmKey of [...authSessions.keys()]) cancelAuth(vmKey)
-}
-
-/** 这台现在有没有在等粘 code(UI 决定第 ④ 步显示"给 URL"还是"等 code")。 */
-export function hasPendingAuth(vmKey: string): boolean {
-  return authSessions.has(vmKey)
-}
+// ── ④ VM 内登录 Claude ───────────────────────────────────────────────────────────
 
 /**
- * ④a 起 `claude auth login --claudeai`,等它吐出授权 URL。
+ * 给人拿去自己终端里跑的那条登录命令。
  *
- * 三处非这样不行的地方:
- *  · **`-tt`**:`Paste code here if prompted >` 是交互 prompt,没 pty 它不会问、也读不到我们写的 code。
- *  · **stdin 要是 pipe**(不能 `ignore`):第二次 IPC 靠它把 code 写进去。
- *  · **`redirect_uri` 落在 platform.claude.com**(实测,§5.7)⇒ VM 不需要浏览器、不需要入站端口、
- *    不需要再开一条端口转发。要是走 `http://localhost:<port>` 回调,这条路在无头 VM 里就是死的。
- *
- * 已经有在途会话时**先杀掉旧的**:两条 `claude auth login` 抢同一个 `~/.claude/` 是自找的麻烦,
- * 而 PKCE 的 verifier 各在自己进程内存里 —— 粘错一条的 code 只会换出一句看不懂的失败。
+ *  · `-tt`:`claude auth login` 要问人,没有 pty 它不会问。
+ *  · 不复用连接:lima 的配置开着 ControlMaster,复用上的话,人还没登完那条共用的连接就可能先断。
+ *  · VM 里不需要浏览器:它打印一个地址,人在 mac 上打开、授权,再把页面给的 code 粘回终端。
  */
-export async function startAuth(harness: Harness, sink?: ProvisionSink): Promise<ProvisionResult> {
-  const target = resolveColimaTarget(harness)
-  const { vmKey } = target
-  cancelAuth(vmKey)
-  const args = [
-    '-F',
-    target.sshConfig,
+export function authLoginCommand(harness: Harness): string {
+  const { sshConfig, host } = resolveColimaTarget(harness)
+  return showCommand('ssh', [
     '-tt',
-    '-o',
-    'BatchMode=yes',
+    '-F',
+    sshConfig,
     '-o',
     'ControlMaster=no',
     '-o',
     'ControlPath=none',
-    target.host,
+    host,
     claudeRemoteCommand('auth login --claudeai')
-  ]
-  const command = showCommand('ssh', args)
-  const child = spawn('ssh', args, { stdio: ['pipe', 'pipe', 'pipe'] })
-  // 对端提前收摊时 write/end 会 EPIPE,没有 'error' 监听就是 Unhandled 'error' ⇒ 打死主进程
-  // (同 colima-node.runSsh 那条注释)。这里尤其要防:走这条路的正是「粘 code」。
-  child.stdin?.on('error', () => {})
-
-  const session: AuthSession = { child, buf: '', timer: setTimeout(() => cancelAuth(vmKey), AUTH_TTL_MS) }
-  authSessions.set(vmKey, session)
-
-  const url = await new Promise<string | null>((resolve) => {
-    let settled = false
-    const done = (v: string | null): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(wait)
-      resolve(v)
-    }
-    const take = (d: Buffer): void => {
-      const s = String(d)
-      session.buf += s
-      sink?.(s)
-      // URL 和那句 prompt 谁先到不一定,拿到 URL 就够走下一步了。
-      const found = parseAuthUrl(session.buf)
-      if (found) done(found)
-    }
-    child.stdout?.on('data', take)
-    child.stderr?.on('data', take)
-    child.on('close', () => done(parseAuthUrl(session.buf)))
-    // 30s 拿不到 URL 就算这一步失败:实测它 ~2s 就吐出来了,慢到 30s 只可能是别的毛病
-    // (ssh 连不上、VM 里没装 claude、PATH 没补上)。
-    const wait = setTimeout(() => done(parseAuthUrl(session.buf)), 30_000)
-  })
-
-  if (!url) {
-    cancelAuth(vmKey)
-    return {
-      ok: false,
-      command,
-      output: clip(stripAnsi(session.buf)),
-      reason: sshSaidNothing(session.buf)
-        ? sshSilentReason('claude')
-        : 'claude 起来了但没吐出授权 URL —— 原因在上面的输出里。'
-    }
-  }
-  return { ok: true, command, output: clip(stripAnsi(session.buf)), authUrl: url }
+  ])
 }
 
 /**
- * ④b 把浏览器里拿到的 code 写进那个进程的 stdin,等它换 token 落盘。
- *
- * **输出里要把 code 抹掉**:`-tt` 的 pty 会把我们写进去的东西**回显**出来,不抹就等于把
- * 一次性授权码原样印进向导的日志区(而那块是可选中、会被截图的)。它配上 PKCE 之后确实换不出
- * token,但"没有实际危害"不是"应该显示出来"的理由。
- */
-export async function submitAuthCode(vmKey: string, code: string): Promise<ProvisionResult> {
-  const s = authSessions.get(vmKey)
-  const command = '(把 code 写进那条 ssh 的 stdin)'
-  if (!s) {
-    return { ok: false, command, output: '', reason: '那条授权会话已经不在了(超时或被取消)—— 重新走一遍第 ④ 步。' }
-  }
-  const trimmed = code.trim()
-  if (!trimmed) return { ok: false, command, output: '', reason: 'code 是空的。' }
-
-  const before = s.buf.length
-  const exited = new Promise<void>((resolve) => {
-    s.child.on('close', () => resolve())
-    // 它换完 token 通常就自己退了;万一不退,10s 后也该往下走去问 auth status ——
-    // **落盘早于退出**,所以不等它退也能验收。
-    setTimeout(() => resolve(), 10_000)
-  })
-  s.child.stdin?.write(`${trimmed}\n`)
-  await exited
-  cancelAuth(vmKey)
-  forgetClaudeLogin(vmKey) // 登录刚变过,下次连的时候重新看一眼
-
-  const tail = stripAnsi(s.buf.slice(before))
-  // 逐字抹掉回显的那一份。抹不掉时(pty 把它拆了行)这句是 no-op —— 不会假装抹了,
-  // 所以 UI 那边也别把这段输出当成"保证不含 code"。
-  return { ok: true, command, output: clip(tail.split(trimmed).join('‹已粘贴的 code›')) }
-}
-
-/**
- * ④c 验收:`claude auth status`。**这是 B4 的闸** —— 不返回 `loggedIn: true` 就别让向导走完。
+ * ④ 的验收:`claude auth status`。**这是 B4 的闸** —— 不返回 `loggedIn: true` 就别让向导走完。
  *
  * 为什么不顺手也判"能不能真答出一句话":那要花掉一次真实的模型回合(实测 7s / $0.04),还会
  * 往用户的套餐窗口里记一笔。验收留给这条只读的 status,真说话由人自己在项目里试第一句。
@@ -949,19 +780,8 @@ export async function checkAuthStatus(harness: Harness): Promise<ProvisionResult
       command,
       output,
       authStatus: parsed,
-      reason: `还是没登上(authMethod: ${parsed.authMethod})。重走 ④,code 要粘完整。`
+      reason: `还是没登上(authMethod: ${parsed.authMethod})。在终端里跑完上面那条命令,再回来检查。`
     }
   }
   return { ok: true, command, output, authStatus: parsed }
-}
-
-/** 这台引擎的 ssh 坐标(向导要把「手工也行」那条命令原样显示出来)。 */
-export function provisionSshHint(profile: string): { sshConfig: string; host: string } {
-  return { sshConfig: colimaSshConfig(profile), host: colimaSshHost(profile) }
-}
-
-/** 测试用:清空在途授权会话(每个用例之间不许互相影响)。 */
-export function __resetAuthSessionsForTest(): void {
-  for (const [, s] of authSessions) clearTimeout(s.timer)
-  authSessions.clear()
 }

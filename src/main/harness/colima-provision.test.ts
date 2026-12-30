@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { describe, it, expect, vi } from 'vitest'
 
 // colima-provision → colima-node → electron(app.getAppPath)+ harness-secrets(safeStorage)。
@@ -18,7 +19,7 @@ vi.mock('../account-store', () => ({ accountRecord: (id: string) => acct.table[i
 import {
   DEFAULT_PROVISION_VM,
   augmentedPath,
-  awaitingCode,
+  authLoginCommand,
   buildRuntimeScript,
   claudeRemoteCommand,
   coerceVmSpec,
@@ -26,11 +27,9 @@ import {
   deployBlocked,
   needsClaudeLogin,
   parseAuthStatus,
-  parseAuthUrl,
   parseColimaList,
   parseColimaListJson,
   parseSshAddList,
-  provisionSshHint,
   resolveTool,
   showCommand,
   sshSaidNothing,
@@ -41,7 +40,7 @@ import { __setClaudeLoginProbeForTest } from './colima-node'
 import type { Harness } from '../../shared/harness'
 
 // 造转义序列一律 fromCharCode,不写裸控制字节、也不写 \u001b —— 理由同 colima-provision 里那段:
-// 源码里看不见的字节谁的格式化器都可能吃掉,而症状是「向导拿不到 URL」,没人往这儿找。
+// 源码里看不见的字节谁的格式化器都可能吃掉。
 const ESC = String.fromCharCode(0x1b)
 const BEL = String.fromCharCode(0x07)
 
@@ -298,7 +297,7 @@ describe('colima-provision · parseSshAddList', () => {
   })
 })
 
-// ── 剥转义:第 ④ 步非有不可 ────────────────────────────────────────────────────
+// ── 剥转义 ────────────────────────────────────────────────────
 describe('colima-provision · stripAnsi', () => {
   it('剥 CSI(颜色/光标)', () => {
     expect(stripAnsi(`${ESC}[32mok${ESC}[0m`)).toBe('ok')
@@ -351,49 +350,7 @@ describe('colima-provision · sshSaidNothing', () => {
   })
 })
 
-// ── 授权 URL ───────────────────────────────────────────────────────────────────
-describe('colima-provision · parseAuthUrl', () => {
-  const u =
-    'https://claude.com/cai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e' +
-    '&response_type=code&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback' +
-    '&scope=user%3Ainference&code_challenge=abc&code_challenge_method=S256&state=xyz'
-
-  it('从实测那三行里抠出 URL', () => {
-    const raw = ['COLS=0 0', 'Opening browser to sign in…', `If the browser didn't open, visit: ${u}`, 'Paste code here if prompted > '].join(
-      '\n'
-    )
-    expect(parseAuthUrl(raw)).toBe(u)
-  })
-
-  it('URL 走 OSC-8 发出来(实测就是这样)也抠得出,且只有一份', () => {
-    const raw = `If the browser didn't open, visit: ${ESC}]8;;${u}${ESC}\\${u}${ESC}]8;;${ESC}\\\nPaste code here if prompted > `
-    expect(parseAuthUrl(raw)).toBe(u)
-  })
-
-  // ★★ 这道截断是给「stripAnsi 将来漏了一种转义形状」留的保险:两份 URL 在字节流里是**紧邻**的
-  //    (…&state=xyz 后面直接接 https://…),`\S+` 会一口吞掉两份拼成一个死 URL —— 而它看起来
-  //    完全正常,人在浏览器里授权成功、code 却换不出 token。
-  it('★ 两份 URL 粘在一起(转义没剥掉)→ 在第二个 https:// 处截断,退化成仍然可用的那一份', () => {
-    expect(parseAuthUrl(`visit: ${u}${u}`)).toBe(u)
-  })
-
-  it('拿不到就回 null,**不猜** —— 拼错的 URL 比不给更糟', () => {
-    expect(parseAuthUrl('')).toBeNull()
-    expect(parseAuthUrl('bash: claude: command not found')).toBeNull()
-    // 不是 authorize 端点的 claude.com 链接不算(比如输出里顺手印的文档地址)
-    expect(parseAuthUrl('see https://claude.com/docs/setup for help')).toBeNull()
-  })
-})
-
-describe('colima-provision · awaitingCode', () => {
-  it('认出那句 prompt(实测它后面没有换行,只能靠子串判)', () => {
-    expect(awaitingCode('Paste code here if prompted > ')).toBe(true)
-    expect(awaitingCode(`${ESC}[1mPaste code here if prompted >${ESC}[0m `)).toBe(true)
-    expect(awaitingCode('Opening browser to sign in…')).toBe(false)
-  })
-})
-
-// ── ④c 验收闸 ─────────────────────────────────────────────────────────────────
+// ── ④ 的验收闸 ─────────────────────────────────────────────────────────────────
 describe('colima-provision · parseAuthStatus', () => {
   it('实测那两种回答都认', () => {
     expect(parseAuthStatus('{"loggedIn": false, "authMethod": "none"}')).toEqual({ loggedIn: false, authMethod: 'none' })
@@ -571,11 +528,14 @@ describe('colima-provision · 远端命令与显示', () => {
     expect(showCommand('ssh', ['h', 'cd "$HOME"'])).toContain(`'cd "$HOME"'`)
   })
 
-  it('provisionSshHint:坐标和 colima-node 那套是同一个公式(default 那台不带后缀)', () => {
-    expect(provisionSshHint('default')).toEqual({
-      sshConfig: expect.stringMatching(/\.colima\/_lima\/colima\/ssh\.config$/) as unknown as string,
-      host: 'lima-colima'
-    })
-    expect(provisionSshHint('selena-b').host).toBe('lima-colima-selena-b')
+  it('★ 登录命令:一整行 ssh,指着出问题的那台,抄进终端就能跑', () => {
+    const cmd = authLoginCommand({ id: 'b', name: 'B', runtime: 'claude-code', transport: { kind: 'colima', profile: 'selena-b', localPort: 8791 } } as unknown as Harness)
+    // 让 shell 自己拆一遍:远端那段必须是**一个**参数,里面的 $HOME 不许在 mac 这头展开。
+    const argv = execFileSync('/bin/sh', ['-c', `HOME=/mac; set -- ${cmd}; printf '%s\\n' "$@"`], { encoding: 'utf8' }).trimEnd().split('\n')
+    expect(argv[0]).toBe('ssh')
+    expect(argv).toContain('-tt') // 没有 pty,它不会问人
+    expect(argv[argv.indexOf('-F') + 1]).toMatch(/\.colima\/_lima\/colima-selena-b\/ssh\.config$/)
+    expect(argv.at(-2)).toBe('lima-colima-selena-b')
+    expect(argv.at(-1)).toBe('export PATH="$HOME"/node/bin:"$PATH"; claude auth login --claudeai')
   })
 })

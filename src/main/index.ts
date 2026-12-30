@@ -79,7 +79,6 @@ import { startWidgetBridge } from './widget-bridge'
 import { parseSelenaUrl } from './selena-url'
 import { clockIn, clockOut, completeTask, getSnapshot as getTasksSnapshot, onTasksChanged } from './tasks'
 import { shutdownRemoteHarnesses } from './harness/registry'
-import { cancelAllAuth } from './harness/colima-provision'
 import { getSnapshot as getButlerSnapshot } from './butler'
 import { attachTrafficLights } from './traffic-lights'
 import { engineLabel } from '../shared/engines'
@@ -527,8 +526,15 @@ function createWindow(): BrowserWindow {
     if (!BACKGROUND_MODE) mainWindow.show()
   })
 
-  // 只为启动计时:渲染层把首屏那批模块都拉完了。SELENA_BOOT_TRACE=1 之外什么都不做。
-  mainWindow.webContents.once('did-finish-load', () => bootMark('did-finish-load'))
+  mainWindow.webContents.once('did-finish-load', () => {
+    // 启动计时:渲染层把首屏那批模块都拉完了。SELENA_BOOT_TRACE=1 之外什么都不做。
+    bootMark('did-finish-load')
+    // Linux 的 Wayland 会话里 `ready-to-show` 时有时无(electron/electron#48859,到 Electron 44 仍没修):
+    // 不来的那次窗口就永远不出现,进程却好好活着 —— 用户看到的是"点了图标,什么都没有"。
+    // 2026-12-30 在 Ubuntu 26.04 / GNOME 50 上实测 7 次启动有 6 次不来。页面加载完还没上屏就在这儿补一次。
+    if (process.platform !== 'linux' || mainWindow.isVisible()) return
+    if (!BACKGROUND_MODE) mainWindow.show()
+  })
 
   // App keyboard shortcuts — intercepted BEFORE OS/menu accelerators. Routing itself
   // lives in shortcut-router.ts (handleWindowInput); also attached to the preview
@@ -912,7 +918,7 @@ app
     })
     session.defaultSession.setPermissionCheckHandler((_wc, permission) => allowMic(permission))
 
-    // ⑥d — production CSP hardening (ARCH-BACKLOG). In `dev`, index.html's permissive
+    // ⑥d — production CSP hardening. In `dev`, index.html's permissive
     // meta CSP stays (Vite HMR needs 'unsafe-inline' + ws:). In prod we ALSO inject a
     // strict CSP response header; the browser enforces the INTERSECTION of header + meta,
     // so prod effectively gets: script-src 'self' (no inline), connect-src 'self' (no ws:),
@@ -1197,7 +1203,7 @@ app.on('window-all-closed', () => {
  * ⚠️ **两段真的会跑两遍**,这不是这次合并引入的新行为,是原来就有的:插件退出回调那段
  *    `e.preventDefault()` 之后跑完回调会再调一次 `app.quit()`,那会让这整个
  *    'before-quit' **再触发一次** —— 于是下面「落盘/收摊」那段有插件登记了退出回调的这条路上
- *    会被跑两遍。都是幂等操作(flushAllStores/shutdownRemoteHarnesses/cancelAllAuth/
+ *    会被跑两遍。都是幂等操作(flushAllStores/shutdownRemoteHarnesses/
  *    onQuitScratch 各自内部都有 try 或者本身就是"清空"这种幂等动作),第二遍无害。
  *
  * 第一段(落盘 + 收摊)自己的理由:落盘是 250ms 去抖的,而**退出时 Node 的待定 timer 根本
@@ -1230,15 +1236,11 @@ app.on('before-quit', (e) => {
   // 拆掉远程 harness 承载:关每条 ws + 杀 colima 的 SSH 子进程(隧道拆除 + VM 内 node 收 SIGHUP 退出,
   // 不留孤儿)。同步、幂等 —— 和 flushAllStores 并列,一个抛不挡另一个(各自内部 try)。
   shutdownRemoteHarnesses()
-  // colima 向导里那条「起着 claude auth login、等人粘 code」的 ssh(§3.4 第 ④ 步)。它有 5 分钟
-  // TTL 兜底,但退出时 Node 的待定 timer 根本不会跑(同上面那条落盘的道理)—— 不在这儿杀一刀,
-  // 留下的就是一条谁也看不见、还占着 pty 的 ssh 孤儿进程。
-  cancelAllAuth()
   // ⚠️ 草稿纸这条是**删**不是刷,和上面那句正好相反:它那份 recovery 是**崩溃保险**,
   // 正常退出就不该留下任何痕迹 —— 留着的话下次启动会弹一句"上次没退干净",而其实退干净了。
   // 别照着 flushAllStores 的直觉把它改成"退出前再写一次"(main/scratch.ts 上有同一条警告)。
   onQuitScratch()
-  // language server 子进程。**同步杀**,理由和上面 cancelAllAuth 那条同族:spawn 出来的
+  // language server 子进程。**同步杀**:spawn 出来的
   // 子进程不随主进程一起死,而一个 tsserver 就能占几百 MB。不在这儿杀的话,用户关掉
   // Selena 之后活动监视器里还挂着一堆他根本认不出来是谁起的进程。
   killLspServers()

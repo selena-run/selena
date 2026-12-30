@@ -2,8 +2,8 @@
 //
 // 事件落地的那个 reducer(`applyEvent`)**不幂等**:同一条 `tool` start 重放一遍就多一张卡,
 // 同一条 `user` 重放一遍就多一个气泡。所以这条补齐通道上,「问几次」和「谁先谁后」不是风格
-// 问题,是对错问题。手机端同一族的洞刚修完(`src/mobile/src/net.ts` 的单飞 socket +
-// chat-view 的接缝),电脑端这一条记在 设计文档 §4.2。
+// 问题,是对错问题。手机端同一族的洞见 ios/Selena/Net/RemoteClient.swift(单飞 socket)和
+// ChatModel.swift(接缝),电脑端这一条记在 设计文档 §4.2。
 //
 // 抽成独立模块的唯一理由是**能测**:调用点在 `App.tsx` 那个两百行的挂载 effect 里,那玩意儿
 // 要跑起来得先把整个 `window.api` 立起来。这两个函数是纯的,node 环境里直接跑。

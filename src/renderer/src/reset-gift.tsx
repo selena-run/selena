@@ -7,8 +7,8 @@
 //  · 一张券都没有:礼盒整颗不渲染(用户:「没有券界面上不展示,有时才展示」)。
 //
 // 数据有两路,画的是同一套组件,跟着当前项目的引擎走(同标题栏的用量条):
-//  · Claude Code(ResetGift):`window.api.agent.resetVouchers()`(主进程 5 分钟节流,见 main/reset-vouchers.ts);
-//    这里 5 分钟问一次,拿到 null(凭据过期 / 没网)保留上一份,冷启动从 localStorage 种。
+//  · Claude Code(ResetGift):`window.api.agent.resetVouchers()`(节流在主进程,见 main/reset-vouchers.ts);
+//    这里 5 分钟问一次,拿到 null(没登录 / 没查成)保留上一份,冷启动从 localStorage 种。
 //  · Codex(EngineResetGift):和额度同一次回答带回来(useEngineUsage.ts),按账号存。只有满额这一种券。
 // 两路都**只看不用**:真正用掉一张要去那一家自己的页面或终端 —— 用了收不回来。
 //

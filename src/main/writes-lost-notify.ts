@@ -9,7 +9,7 @@ import type { AgentEvent } from '../shared/agent'
 
 export function notifyWritesLostAfterEnd(ev: Extract<AgentEvent, { kind: 'notice' }>): void {
   // ⚠️ 惰性 import:notify-event → butler 那一串顶层引进 agent.ts / remote-client.ts 有成环的
-  //    前科(push-stuck.ts 记过:症状是 app 起不来、一行错都不打)。
+  //    前科(症状是 app 起不来、一行错都不打)。
   void import('./notify-event')
     .then(({ notifyEvent }) =>
       notifyEvent({

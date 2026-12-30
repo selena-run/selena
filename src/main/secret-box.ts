@@ -94,7 +94,6 @@ function ensureMode(p: string): void {
  *    **不重新生成**。重新生成的后果是所有已加密的数据当场变成解不开的垃圾,而且是**静默**的
  *    —— 五个调用面都 catch 住解密异常当作"没存过",于是用户看到的是"我的令牌怎么全没了",
  *    没有任何一处报错。宁可回 null 让 `isEncryptionAvailable()` 变 false、让功能明着禁用。
- *    (同样的推理写在 phone-store.ts 的 VAPID 那条 ⚠️ 上,是这个仓库里反复栽出来的口径。)
  */
 function loadOrCreateKey(): Buffer | null {
   if (cachedKey) return cachedKey

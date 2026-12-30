@@ -1,6 +1,6 @@
 // 钉的是「撑宽顶到 200px 上限的边标签框」这支纯函数 —— 见 mermaid-edgelabel.ts 头上的病根。
 // 用的 HTML 是**从真 mermaid 里抠出来的**(e2e/labs/_mermaid-edgelabel-run.mjs 跑
-// falcon-5/docs/rate-limit-design.md §1 那张图,ELK 布局,`callout POST /v1/check-request`
+// 一张限流方案的图,ELK 布局,`callout POST /v1/check-request`
 // 那条边)——手编的标签证明不了「正则认得出真实输出的属性顺序」,而那正是这支函数最容易
 // 悄悄失配的一半。
 

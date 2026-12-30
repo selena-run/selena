@@ -1,4 +1,4 @@
-// Presentational modal/overlay components lifted out of App()'s return (ARCH-BACKLOG ②).
+// Presentational modal/overlay components lifted out of App()'s return.
 // Each takes its state via props — no App-internal coupling — so App() shrinks toward a
 // composition and these evolve without touching the shell.
 
@@ -794,7 +794,7 @@ export function PermissionCard({
 /**
  * 一条已批准的 Bash 命令里,`sudo` 真的调了 SUDO_ASKPASS helper 要密码
  * (main/sudo-askpass.ts)。**独立于 `PermissionCard`**,走单独的 IPC 通道,密码从不经过
- * Agent SDK 的 transcript(设计文档 §5.4)。
+ * Agent SDK 的 transcript(设计文档 §6.5)。
  *
  * 用模态而不是内联卡(和 `PermissionCard` 刻意不同):输密码是比"批不批一个操作"更专注的
  * 一步,而且要和普通权限卡一眼区分开 —— 复用 `CloseConfirm`/`LoginModal` 那套 `.perm-overlay`

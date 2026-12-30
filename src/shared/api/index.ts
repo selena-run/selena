@@ -145,7 +145,7 @@ export interface SelenaApi {
   plugins: PluginsApi
   /** 皮肤目录:插件皮的清单和 CSS(插件代码照旧不进渲染层,皮只有 CSS)。见 ./skins.ts。 */
   skins: SkinsApi
-  /** 设置→使用→个人:名字、联系邮箱、职位。见 shared/profile.ts。 */
+  /** 设置→使用→个人:名字、职位。见 shared/profile.ts。 */
   profile: ProfileApi
   /** ```svgbob 代码块 → SVG。引擎(wasm)在主进程,见 main/svgbob.ts 文件头。 */
   diagram: DiagramApi

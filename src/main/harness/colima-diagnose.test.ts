@@ -27,7 +27,7 @@ import {
   firstSshLine,
   parseCredentialProbe
 } from './colima-diagnose'
-import { MIN_OAUTH_TOKEN_BYTES } from './colima-ssh'
+import { MIN_CREDENTIALS_BYTES } from './colima-ssh'
 
 const HINT = { sshConfig: '/cfg-b/ssh.config', host: 'lima-colima-b' }
 
@@ -79,10 +79,9 @@ describe('凭证探针 · 边角', () => {
   })
 
   it('字节数阈值:正好卡在线上算真凭据,少一个字节就拒', () => {
-    expect(MIN_OAUTH_TOKEN_BYTES).toBe(20)
-    expect(describeCredentialProbe(`token ${MIN_OAUTH_TOKEN_BYTES}`, HINT)).toBeNull()
-    expect(describeCredentialProbe(`token ${MIN_OAUTH_TOKEN_BYTES - 1}`, HINT)).toContain(`只有 ${MIN_OAUTH_TOKEN_BYTES - 1} 字节`)
-    expect(describeCredentialProbe(`login ${MIN_OAUTH_TOKEN_BYTES - 1}`, HINT)).toContain('.credentials.json')
+    expect(MIN_CREDENTIALS_BYTES).toBe(20)
+    expect(describeCredentialProbe(`login ${MIN_CREDENTIALS_BYTES}`, HINT)).toBeNull()
+    expect(describeCredentialProbe(`login ${MIN_CREDENTIALS_BYTES - 1}`, HINT)).toContain(`.credentials.json 只有 ${MIN_CREDENTIALS_BYTES - 1} 字节`)
   })
 
   it('认不出的那行截到 60 字(它会进报错卡片)', () => {
@@ -91,9 +90,8 @@ describe('凭证探针 · 边角', () => {
     expect(p.raw).toHaveLength(60)
   })
 
-  it('探针路径可覆写,两个路径都进得去', () => {
-    const cmd = buildCredentialProbeCommand({ credentialsPath: '/a/c.json', tokenPath: '/a/t' })
-    expect(cmd.startsWith('c=/a/c.json; t=/a/t; ')).toBe(true)
+  it('探针路径可覆写', () => {
+    expect(buildCredentialProbeCommand({ credentialsPath: '/a/c.json' }).startsWith('c=/a/c.json; ')).toBe(true)
   })
 })
 

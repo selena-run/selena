@@ -12,7 +12,7 @@ import { noteStateSaved } from './fanout'
 import { loadState, onStateWritten, saveState } from './store'
 import { coldLog, gcColdLogs, loadAllColdLogs, putColdLogs } from './tab-cold'
 import { syncTabLogs } from './tab-log'
-import { pendingTabIds } from './phone-tabs'
+import { noteTabsLanded, pendingTabIds } from './phone-tabs'
 import { CH } from '../shared/api/channels'
 import type { LoadedState } from '../shared/store'
 
@@ -46,8 +46,10 @@ export function registerStoreHandlers(): void {
     // 日志和 state 必须同一条消息到,别拆成两条。
     noteStateSaved()
     // 主对话权威日志的 coldLen 快照 + GC,同一个时机。理由的完整版在 tab-log.ts 的 syncTabLogs 文件头。
+    const ids = loadState().tabs.map((t) => t.id)
+    noteTabsLanded(ids)
     syncTabLogs(
-      loadState().tabs.map((t) => t.id),
+      ids,
       (id) => coldLog(id).length,
       pendingTabIds()
     )

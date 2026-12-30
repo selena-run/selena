@@ -2330,7 +2330,7 @@ function TasksPane({
         <div className="tv-head__l">
         {/* 视图开关(清单 / 排期)单独一组摆最左,后面跟当前视图自己的控件。两个视图的时间段
             控件排成同一个顺序、同一副样子:档位格子 → ‹ › → 日期 → 回到今天/本周。
-            排期不是一档粒度,是另一种看法,所以不和日/周/全部挤一排(见 DECISIONS)。 */}
+            排期不是一档粒度,是另一种看法,所以不和日/周/全部挤一排。 */}
         <div className="tv-view seg-track" role="radiogroup" aria-label="视图" ref={viewSeg}>
           <button type="button" role="radio" aria-checked={!board} title="清单(⇧V 切换)" onClick={() => setMode('list')}>
             <IconViewList />

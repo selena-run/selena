@@ -13,7 +13,7 @@
 //  ② `main.tsx` 里的 `if (!window.api)` 分支必须配 **动态** import。这条是结构断言,因为
 //     光看行为看不出来:ESM 的静态 import 会被提升到 if 之前执行 —— 把 `import('./App')`
 //     改回 `import App from './App'`,页面会在 guard 还没轮到时就炸,而任何"渲染出说明页"
-//     式的行为测试(它 import 不了 main.tsx 那条链)都发现不了。仿 src/mobile/src/boundary.test.ts。
+//     式的行为测试(它 import 不了 main.tsx 那条链)都发现不了。
 
 import { describe, it, expect, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'

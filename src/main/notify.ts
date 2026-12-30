@@ -223,11 +223,11 @@ export function systemNotify(opts: {
       const key = opts.eventKey
       if (key) {
         // 「这一件事我回应了」的全部后果收在 `ackEvent` 里(notify-ack.ts)—— 撤别的横幅、
-        // 以后不再弹、秘书那条降级、🔔 里标灰。三条入口路共用它,各抄一遍必漏一件。
+        // 以后不再弹、秘书那条降级、🔔 里标灰。两条入口路共用它,各抄一遍必漏一件。
         //
         // ⚠️ **惰性 import,别改成顶层。** `notify-ack` 要 `ackAttention`,而 butler-attention
-        //    绕回 notify-event → 本文件,顶层引就是一个模块环(同 push-stuck.ts 那条注释记的
-        //    实测:顶层引会让 app 起不来、还一行错都不打)。到这儿时一切早加载完了,没有代价。
+        //    绕回 notify-event → 本文件,顶层引就是一个模块环(实测过:顶层引会让
+        //    app 起不来、还一行错都不打)。到这儿时一切早加载完了,没有代价。
         //
         // ⚠️ 代价是 ack **落在 navigateTo 之后**(动态 import 是一次微任务)。可以接受:
         //    两者都是这一次点击的后果,而 `notifyAck` 那条在窗口关着时本来就会排队补投

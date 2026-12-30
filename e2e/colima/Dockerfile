@@ -8,7 +8,7 @@
 # 隐形:容器层 + 挂进来的 named volume 都在 VM 磁盘镜像里,宿主上的文件扫描按路径看不到 =
 #       这正是"搬进 VM 省 CPU"的机制。
 #
-# 凭证不进镜像:运行时用 -e CLAUDE_CODE_OAUTH_TOKEN 注入,或把 ~/.claude 挂成卷。
+# 凭证不进镜像:把 ~/.claude 挂成卷,在容器里登录一次。
 # 代码不进镜像:运行时把仓库的 named volume 挂到 /work(不要 bind-mount 宿主目录,
 #             那样文件又回到宿主 FS、宿主上的扫描照样碰它,省 CPU 的前提就没了)。
 FROM node:22-bookworm-slim

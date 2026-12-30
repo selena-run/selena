@@ -288,7 +288,7 @@ export interface SessionConfig {
    * 填了也没人看。
    *
    * 缺席 = 这台引擎跟 VM 自己的登录态走(P4 之前、也是今天唯一支持的那条路:VM 里
-   * `claude auth login` 过的订阅账号,靠进程 env `CLAUDE_CODE_OAUTH_TOKEN`,不受这个字段影响)。
+   * `claude auth login` 过的订阅账号,CLI 自己读登录文件,不受这个字段影响)。
    * 有值 = 解析出来的账号是网关档且填了服务地址——mac 侧已经把令牌解出来了。
    *
    * ⚠️ **这一位带着解密后的令牌明文。** 敢过这条 wire 是因为这条连接本来就是 mac↔VM 之间
@@ -414,16 +414,18 @@ export interface SessionHandlers {
   /** Ask the user to answer Claude's clarification. `signal` aborts the prompt. */
   requestAnswer: (question: AgentQuestion, signal: AbortSignal) => Promise<AgentAnswer>
   /**
-   * 一条已经被批准执行的 Bash 命令里,真有一个 `sudo` 调了 SUDO_ASKPASS helper 要密码
-   * (见 `main/sudo-askpass.ts`)。返回密码明文 → 喂给那次 sudo 调用;返回 `null` → 用户
-   * 取消,让这次 sudo 调用按失败处理。**不经过 requestAnswer/requestPermission 那条路**——
+   * 弹卡向用户要一份凭据(sudo 密码、MFA 码、有名字的密钥)。返回明文 → 喂给在等它的那一处;
+   * 返回 `null` → 用户取消,那一处按失败处理。**不经过 requestAnswer/requestPermission 那条路**——
    * 密码绝不能进 Agent SDK 的 transcript。
    *
-   * **可选**:本机 harness(agent.ts)和远程/节点 harness(headless-query-driver.ts,P2 起)
-   * 都实现了它——两边各自判完「这条 sudo 归属本机/这台 VM」之后才会改写命令、挂这条通道,
-   * 归属判不出或落在别的机器上就原样放行,不碰这个回调(见 `main/sudo-askpass.ts` 的归属闸、
-   * `shared/sudo-target.ts`)。`run_on_host`(H 注入器)**不**走这条路——那条命令跑在控制面
-   * 自己的 pty 里,见 P3(设计文档 §8)。
+   * **可选**(助理会话就不给),缺席时命令原样放行、`request_secret` 不挂。用它的有:
+   *  - 各引擎在本机和节点上的 driver:已批准的 Bash 里真有一个 `sudo` 来要密码,而且它落在 driver
+   *    自己这台机器上(`main/sudo-askpass.ts` 的归属闸、`shared/sudo-target.ts`)。本机 Claude
+   *    (agent.ts)另外接得住 ssh 对端的 sudo(`main/sudo-askpass-ssh.ts`)。别的归属原样放行。
+   *  - `run_on_host`(host-exec.ts):命令跑在控制面自己的 pty 里,认出密码提示符才来要,拿到后直接
+   *    写进 pty;ssh 对端的 sudo 同样走 `main/sudo-askpass-ssh.ts`。
+   *  - 插件的输入步骤(`main/env-askpass.ts`,只有本机 Claude 接了)和 `request_secret`
+   *    (`main/secret-request.ts`)。
    */
   requestAskpassPassword?: (info: SudoAskpassRequest, signal: AbortSignal) => Promise<string | null>
   /**

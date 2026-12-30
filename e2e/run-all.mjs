@@ -49,7 +49,7 @@ const opt = (n, d) => {
 const JOBS = Math.max(1, Number(opt('--jobs', '4')))
 /**
  * 单支超时上限。**没有这道闸的代价是当场兑现的**:2026-08-18 第一次真跑全量,align-probe /
- * composer-big-probe / phone-newproj-probe 三支挂住不退(21 / 20 / 14 分钟还在那儿),而
+ * composer-big-probe 等三支挂住不退(十几二十分钟还在那儿),而
  * 调度器只会一直等 —— 更糟的是 solo 档排在队尾、要等 `load === 0`,于是整轮**永远不会结束**。
  *
  * 300s 这个数是照最慢的一支定的:实测 offline.mjs 313s(它内部 4 路并发跑 27 个 section),

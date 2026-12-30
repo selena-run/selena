@@ -121,7 +121,7 @@ export function parseMcpToolName(name: string): { server: string; tool: string }
 /**
  * 红线检查看的文本:原文去掉 `cat` 的 heredoc **数据正文**,外加同一次解析出的段(拆不开 → null)。
  *
- * 为什么要剥(2026-10-17,真实事故):CLAUDE.md 要求提交说明一律走 `git commit -m "$(cat <<'EOF' … EOF)"`。
+ * 为什么要剥(2026-10-17,真实事故):提交说明常写成 `git commit -m "$(cat <<'EOF' … EOF)"`。
  * 一条只是**讨论**了危险词的提交说明(比如解释 sudo/doas 改动的那条)被下面的 sudo 文本检查当成真的
  * `sudo`,给一次 `git commit` 弹了确认卡。`cat` 只把 stdin 原样吐出来,正文是数据,不该进扫描。
  *
@@ -1103,7 +1103,7 @@ function gateKnownRules(call: CanonToolCall, cwd: string, perms: PermissionRules
   // holds under every permission mode (even `bypassPermissions`) and even when some
   // upstream rule pre-approves the call and skips canUseTool. That makes it a real
   // escape hatch, not a suggestion.
-  // (Order deny → redline is deliberate; see MODEL-CONFIG-BACKLOG §2/§5. Both refuse,
+  // (Order deny → redline is deliberate. Both refuse,
   // so only the WORDING differs — and "you banned this tool" is the truer reason.)
   // `str(input['command'])` lets argument-scoped rules (`Bash(curl*)`) apply here too;
   // for every other tool it's '' and only plain tool-name rules can match.

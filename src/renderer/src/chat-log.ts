@@ -1,4 +1,4 @@
-// Pure chat-log data transforms, extracted from App.tsx (ARCH-BACKLOG ⑦ / ②-adjacent):
+// Pure chat-log data transforms, extracted from App.tsx:
 // the streaming-bubble helpers, the AgentEvent→Tab reducer (applyEvent), persistence
 // seal/restore round-trip, and small item/tab mappers. No React, no CSS, no App state —
 // so they're unit-testable in a node env (see chat-log.test.ts). `readImageFile` uses the
@@ -106,8 +106,9 @@ function emptyTab(id: string, projectId = '', createdAt = new Date().toISOString
 /**
  * 手机新开的那段落成一条 tab(`agent:tab-created` 广播 / 开窗时 `adoptTabs` 认领,两条路同一份)。
  *
- * `sessionId` / `title`:只有没窗口那条路会带 —— 那段对话在没人看着时已经跑过,`session` /
- * `title` 事件那会儿没有渲染层接,main 记在了存根上(phone-tabs.ts)。sessionId 不落进来的话,
+ * `sessionId` / `title`:两种会带。一种是没窗口时跑过的 —— `session` / `title` 事件那会儿没有
+ * 渲染层接,main 记在了存根上(phone-tabs.ts);一种是手机上从历史里接回来的(旧记录另外补,
+ * 见 useTabs 的 loadTabPast)。sessionId 不落进来的话,
  * 桌面上再说一句就是一段空会话;标题不落的话标签条上永远是「新对话」。
  */
 function tabFromStub(stub: NewTabStub): Tab {

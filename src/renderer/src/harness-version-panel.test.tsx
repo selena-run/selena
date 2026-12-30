@@ -92,7 +92,7 @@ const api = {
     update: vi.fn(),
     remove: vi.fn(),
     create: vi.fn(),
-    provisionAuthCancel: vi.fn(),
+    provisionAuthCommand: vi.fn(async () => ''),
     onProvisionLog: () => () => {},
     versionCheck: checkFn,
     versionUpstream: upstreamFn,

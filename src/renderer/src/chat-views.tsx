@@ -1,7 +1,7 @@
 /* eslint-disable max-lines -- P3-2(设计文档)还在往这儿搬,
    计划里这个文件最终要接住 App.tsx 好几千行的渲染簇,中途量必然超过 max-lines 的默认上限,
    等 P3-2 全部搬完再回头看要不要按域拆成多个文件。 */
-// Presentational chat-pane shell pieces lifted out of App()'s return (ARCH-BACKLOG ②).
+// Presentational chat-pane shell pieces lifted out of App()'s return.
 // Props-only — state/handlers stay in App(); these just render.
 
 import { Children, createContext, lazy, memo, Suspense, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPropsWithoutRef, type Dispatch, type DragEvent, type ReactNode, type RefObject, type SetStateAction, type SyntheticEvent } from 'react'
@@ -5892,8 +5892,8 @@ export const Composer = memo(function Composer({
   /**
    * 粘贴 / 拖进来的一批文件(**图片和文件都收**,2026-08-18)。
    *
-   * 原先这儿只调 `readImageFile`:拖一个 .ts 进来一点动静都没有 —— 那正是 CLAUDE.md 说的
-   * "静默假成功是最坏的失效"。现在三条入口(拖 / 粘 / 「从电脑上传」)共用 file-intake 的
+   * 原先这儿只调 `readImageFile`:拖一个 .ts 进来一点动静都没有 —— 那是
+   * 最坏的一种失效:静默的假成功。现在三条入口(拖 / 粘 / 「从电脑上传」)共用 file-intake 的
    * 同一个分类器,并且**没收下的每一个都要在这条会话里留一句话**。
    */
   async function takeFiles(files: FileList | File[]): Promise<void> {

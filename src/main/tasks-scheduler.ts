@@ -5,7 +5,7 @@
 // scheduled/deadline time passes, exactly once (edge-triggered on the window between
 // ticks, so startup doesn't backfire every overdue task).
 //
-// 提醒有两条通道,刻意分工(BUTLER-BACKLOG G2):
+// 提醒有两条通道,刻意分工:
 //   * 系统通知 —— app 在后台/没在看时的那一声。
 //   * 应用内 🔔 —— 走 butler 的 `emitNotice`,**以秘书的身份说话**(是她在提醒你,不是"系统"
 //     在报警)。渲染层收到 butler 'notice' 事件就进通知,所以这里发一条、那边就一条;

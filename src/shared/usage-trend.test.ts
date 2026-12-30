@@ -103,7 +103,7 @@ describe('recordWeekSample', () => {
   })
 
   it('★ 权威快照把重置时刻往前挪(服务端改了周期锚点)—— 另起一代,图接着画', () => {
-    // 2026-12-09 现场:resets_at 从 12-12 12:00Z 提前到 12-10 19:00Z,直取一份份被当旧快照扔掉,
+    // 2026-12-09 现场:resets_at 从 12-12 12:00Z 提前到 12-10 19:00Z,权威快照一份份被当旧快照扔掉,
     // 图一直停在「还没采到本周期的数据」。
     const moved = RESET - 2 * 24 * H - 17 * H
     const now = START + 100 * H
@@ -158,7 +158,7 @@ describe('recordWeekSample', () => {
 })
 
 describe('isAuthoritativeUsage', () => {
-  it('主进程直取的权威快照(带 fetchedAt)—— 比图上低就是重置', () => {
+  it('权威快照(带 fetchedAt)—— 比图上低就是重置', () => {
     expect(isAuthoritativeUsage(snap(19, RESET, { fetchedAt: START + 120 * H }))).toBe(true)
   })
 

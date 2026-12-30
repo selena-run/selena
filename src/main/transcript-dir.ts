@@ -107,7 +107,7 @@ export function notesDirFor(cwd: string): string {
 /**
  * 这段会话的记录**在不在这个项目下**(一次 existsSync,不读内容)。
  *
- * 用处只有一个:手机端点开一段历史时手上只有 sessionId(`chat.open-session` 的入参就这一个),
+ * 用处只有一个:手机端接回一段历史时手上只有 sessionId(`chat.resume-session` 的入参就这一个),
  * 而"要在哪台机器上读"取决于它属于哪个项目 —— 所以先用这条便宜的判据逐个项目问一遍。
  * 见 `session-repo.projectDirForSession`。
  */

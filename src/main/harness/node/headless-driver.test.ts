@@ -12,7 +12,7 @@ import type { HarnessRuntime } from '../../../shared/harness'
 import type { AgentSession, SessionConfig, SessionHandlers } from '../driver'
 
 const box = vi.hoisted(() => ({
-  /** 按先后记下来的动作:`refresh` / `claude` / `codex` / `cursor`。 */
+  /** 按先后记下来的动作:`claude` / `codex` / `cursor`。 */
   calls: [] as string[],
   configs: [] as unknown[],
   /** Cursor 会话库登记过几次。 */
@@ -20,7 +20,6 @@ const box = vi.hoisted(() => ({
   env: {} as NodeJS.ProcessEnv
 }))
 
-vi.mock('./claude-login-env', () => ({ refreshClaudeLoginEnv: () => void box.calls.push('refresh') }))
 vi.mock('./engine-cli', () => ({ engineBin: () => null }))
 vi.mock('./engine-env', () => ({ engineEnv: () => box.env }))
 vi.mock('./headless-query-driver', () => ({
@@ -93,12 +92,6 @@ describe('按 config.runtime 分发', () => {
   it('★ 开哪种会话都先登记 Cursor 的会话库:不登记,拿它的对话去别的引擎续接就认不出来', () => {
     open({ runtime: 'codex' })
     expect(box.stores).toBe(1)
-  })
-
-  it('★ 每次开 Claude 会话都先重看一眼盘上的登录,再开会话', () => {
-    open({ runtime: 'claude-code' })
-    open({ runtime: 'claude-code' })
-    expect(box.calls).toEqual(['refresh', 'claude', 'refresh', 'claude'])
   })
 
   it('会话配置原样递下去', () => {

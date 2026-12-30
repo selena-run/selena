@@ -14,12 +14,6 @@ describe('coerceProfile', () => {
     expect(p.role).toHaveLength(40)
   })
 
-  it('邮箱不像邮箱就丢掉(VAPID subject 宁可用占位也别拿半截地址)', () => {
-    expect(coerceProfile({ email: 'a@b.co' }).email).toBe('a@b.co')
-    expect(coerceProfile({ email: 'not-an-email' }).email).toBe('')
-    expect(coerceProfile({ email: 'a @b.co' }).email).toBe('')
-  })
-
 })
 
 describe('题注与称呼:留空时的中性说法', () => {

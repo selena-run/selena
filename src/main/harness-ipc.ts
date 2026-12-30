@@ -41,16 +41,14 @@ import { listAccounts } from './account-store'
 import { slotPick } from '../shared/engine-binding'
 import { MODEL_SLOT_META } from '../shared/model-config'
 import {
-  cancelAuth,
+  authLoginCommand,
   checkAuthStatus,
   coerceVmSpec,
   deployBlocked,
   deployNode,
   prepareRuntime,
   probeTooling,
-  startAuth,
   startVm,
-  submitAuthCode,
   vmWasAlreadyRunning
 } from './harness/colima-provision'
 import type {
@@ -625,22 +623,13 @@ function registerProvisionHandlers(): void {
     return deployNode(t.harness)
   })
 
-  // ④a 起 auth login,拿授权 URL。那条 ssh 会**留在 main 里等着**粘 code(5 分钟 TTL)。
-  ipcMain.handle(CH.harness.provisionAuthStart, async (event, id: unknown): Promise<ProvisionResult> => {
+  // ④ 给出那条登录命令(人在自己的终端里跑,见 authLoginCommand)。不是 colima 节点就给空串。
+  ipcMain.handle(CH.harness.provisionAuthCommand, (_event, id: unknown): string => {
     const t = provisionTarget(id)
-    if ('reason' in t) return provisionFail(t.reason)
-    return startAuth(t.harness, logSink(event.sender, t.harness.id, 'auth'))
+    return 'reason' in t ? '' : authLoginCommand(t.harness)
   })
 
-  // ④b 粘 code。在途会话按**机器**存(登录文件是那台机器的),从哪条引擎记录打开的向导都接得上。
-  ipcMain.handle(CH.harness.provisionAuthCode, async (_event, id: unknown, code: unknown): Promise<ProvisionResult> => {
-    if (typeof code !== 'string') return provisionFail('没收到 code。')
-    const t = provisionTarget(id)
-    if ('reason' in t) return provisionFail(t.reason)
-    return submitAuthCode(vmKeyOf(t.harness)!, code)
-  })
-
-  // ④c 验收闸:`claude auth status`。ok 为 true 才算这台引擎建完了。
+  // ④ 的验收闸:`claude auth status`。ok 为 true 才算这台引擎建完了。
   ipcMain.handle(CH.harness.provisionAuthStatus, async (_event, id: unknown): Promise<ProvisionResult> => {
     const t = provisionTarget(id)
     if ('reason' in t) return provisionFail(t.reason)
@@ -651,11 +640,5 @@ function registerProvisionHandlers(): void {
       for (const h of harnessesOnVm(vmKeyOf(t.harness)!)) if (h.runtime === 'claude-code') forgetHarnessRuntime(h.id)
     }
     return r
-  })
-
-  // 取消在途授权(向导关掉/切走时)。幂等,没有会话也不报错。
-  ipcMain.handle(CH.harness.provisionAuthCancel, (_event, id: unknown): void => {
-    const t = provisionTarget(id)
-    if (!('reason' in t)) cancelAuth(vmKeyOf(t.harness)!)
   })
 }

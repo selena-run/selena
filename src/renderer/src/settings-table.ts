@@ -36,7 +36,6 @@ export const CORE_PAGES = [
     group: '使用',
     items: [
       { label: '名字', anchor: 'profile-name', alias: '名字 姓名 署名 题注 Chatelaine 工作手账 个人信息' },
-      { label: '联系邮箱', anchor: 'profile-email', alias: '邮箱 email mailto VAPID 推送 web push 个人信息' },
       { label: '职位', anchor: 'profile-role', alias: '职位 角色 岗位 role SRE 告警 个人信息' },
       { label: '个人主页', anchor: 'homepage', alias: 'homepage 首页 起始页' },
       { label: '每日灵感', anchor: 'inspiration', alias: '定位 位置 欢迎页 示例' },
@@ -271,16 +270,8 @@ export const CORE_PAGES = [
     items: [
       { label: '手机远程', anchor: 'remote', alias: '手机 远程 iPhone 遥控 远程控制 remote 在外面用 出门 ZeroTier' },
       { label: '扫码配对', anchor: 'remote-pair', alias: '二维码 扫码 配对 QR pair 加设备 新手机 绑定' },
-      // 「图标 主屏 添加到主屏幕」是刻意加的:主屏图标没出来时,人会去搜"图标",而答案在这一栏(装 CA)。
-      { label: '装证书', anchor: 'remote-cert', alias: '证书 CA HTTPS 不安全 警告 语音 麦克风 信任 图标 主屏 添加到主屏幕 PWA 网页App' },
+      { label: '证书', anchor: 'remote-cert', alias: '证书 CA HTTPS 指纹 信任 中间人' },
       { label: '已配对的手机', anchor: 'remote-devices', alias: '设备 吊销 解绑 撤销 revoke 断开 已连接 在线' },
-      // 「没收到 / 不响 / 静音」是刻意加的:推送不好使时人会去搜这几个词,而这一栏里那颗
-      // 「发一条测试通知」正是唯一能判定它通不通的东西。
-      {
-        label: '通知',
-        anchor: 'remote-push',
-        alias: '通知 推送 push 提醒 通知栏 权限卡 叫我 后台 没收到 不响 静音 添加到主屏幕'
-      },
       { label: '地址与端口', anchor: 'remote-network', alias: '地址 端口 port IP 网卡 ZeroTier 局域网' },
       { label: '自动关闭', anchor: 'remote-auto', alias: '闲置 自动关闭 锁屏 解锁 超时' }
     ]

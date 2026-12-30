@@ -462,13 +462,15 @@ describe('长命令上是线性的(主进程里同步跑,hook 和 canUseTool 各
     ['old view one line', 'cat <<A '.repeat(100_000) + '\nx'],
     ['old view prefixes', 'cat <<ABCDEFGHIJKLMNOPQRSTUVWXYZ\n'.repeat(30_000)]
   ])('%s', (_, cmd) => {
-    const t0 = performance.now()
+    // 量 CPU 时间,不量墙钟:全量跑时几个 worker 抢核,墙钟能涨到单跑的三倍,红的是机器忙不是代码慢
+    const t0 = process.cpuUsage()
     isRedlineBash(cmd)
     shouldForceAsk(cmd)
     card(cmd)
     allowListCovers('Bash', ['Bash(npm test*)'], cmd)
     bashPersistRules(cmd)
-    expect(performance.now() - t0).toBeLessThan(2000)
+    const cpu = process.cpuUsage(t0)
+    expect((cpu.user + cpu.system) / 1000).toBeLessThan(2000)
   })
 
   it('手写的怪规则(一个词好几个 =)不会让路径头判定指数回溯', () => {

@@ -38,26 +38,13 @@ const VM_CWD_ROOT = '"$HOME"/selena-node/work'
  * 故远端命令里显式补这段 PATH:不是猜的魔法路径,而是照抄 VM 自己的 rc,确定性、无 login-shell 副作用。
  */
 const VM_NODE_BIN = '"$HOME"/node/bin'
-/**
- * VM 内 `claude auth login` 落的凭据(B4 向导第 ④ 步的成果,mode 600)。**这是主推的那条** ——
- * 它会自动续期,而 `setup-token` 那把长期令牌过期时的症状和「没登录」长得一模一样。
- *
- * ★★ 它在的时候,启动命令**一个字节的 env 都不注入**(见 buildRemoteNodeCommand)。理由:env 和
- *    这个文件谁优先,我们**没有实测依据**。硬注入一把老的 `sk-ant-oat01`,万一它压过了刚登好的
- *    credentials.json,症状是「向导四步全绿、`claude auth status` 说 loggedIn,一说话就
- *    `Not logged in`」—— 两个诊断都对着,没人会想到去怀疑 env。不赌,就没有这个失败模式。
- */
+/** VM 内 `claude auth login` 落的凭据(向导第 ④ 步,mode 600)。CLI 自己读、自己续期,Selena 只看它在不在。 */
 export const VM_CREDENTIALS_JSON = '"$HOME"/.claude/.credentials.json'
 /**
- * VM 内 `claude setup-token` 那条老路的成果(mode 600)。留着是因为**现在那台上就只有它**
- * (实测 108 字节,`sk-ant-oat01` 打头,带 env 能真答出话)—— 向导之前建的引擎不该因为换了路就断。
- */
-export const VM_OAUTH_TOKEN = '"$HOME"/.claude/.oauth-token'
-/**
- * 认得出「这是一份真凭据」的最小字节数。真实那份 oat 是 108 字节;取 20 是**刻意保守** ——
+ * 认得出「这是一份真凭据」的最小字节数。真实的有几百字节;取 20 是**刻意保守** ——
  * 目的只是抓住「文件在但内容是空行/占位符」这一类,而不是去校验格式(格式会变,我们不赌)。
  */
-export const MIN_OAUTH_TOKEN_BYTES = 20
+export const MIN_CREDENTIALS_BYTES = 20
 
 // ── 「哪台 VM」:harness 记录 → ssh 坐标(纯函数)──────────────────────────────────
 
@@ -135,7 +122,7 @@ export function colimaSshHost(profile: string): string {
  *
  * `transport.kind === 'ssh'` 现在也抛:ssh 的机械部分确实一模一样(`-F`/host/`-L` 都是同一套),
  * 但这个文件对那台机器有一整套「是我们装的」假设 —— `$HOME/node/bin` 有 node、
- * `~/.claude/.oauth-token` 在、`~/selena-node/` 是我们的目录。裸接一台别人的 ssh 主机,
+ * 装着 claude 而且登过、`~/selena-node/` 是我们的目录。裸接一台别人的 ssh 主机,
  * 会连得上、然后在 `exec node` 那一步炸一句看不懂的 not found。等 B4 的向导能装这些了再开。
  */
 export function resolveColimaTarget(harness: Harness): ColimaTarget {
@@ -272,15 +259,9 @@ export function parseLsofPids(stdout: string): number[] {
 /**
  * VM 内前台启动节点的 shell 命令(作为 ssh 的远端命令整体传入)。
  *  · 令牌读 `.token` 文件(部署时写好,mode 600),**不进 argv**。
- *  · Claude 凭据:`.credentials.json` 在就什么都不做(CLI 自己读文件);只有它不在、而老的
- *    `.oauth-token` 在时,才注入 `CLAUDE_CODE_OAUTH_TOKEN` —— 理由见 VM_CREDENTIALS_JSON 上面那段。
+ *  · Claude 的登录一个字都不带:CLI 自己读 `~/.claude/.credentials.json`。
  *  · 节点只绑 `127.0.0.1`:靠隧道对 mac 可达即可,不在 VM 上多开一个监听面。
  *  · `exec node …`:让 node 顶替 shell 成为远端命令进程本身 —— ssh 断开时 SIGHUP 直达 node。
- *
- * ⚠️ 为什么改用 `export` 一行行摆、而不是原来那串「赋值前缀 + exec」:条件注入没法写成前缀。
- *    `${OAT:+CLAUDE_CODE_OAUTH_TOKEN="$OAT"} exec node …` 是**错的** —— shell 在展开**之前**就已经
- *    解析完赋值前缀了,展开结果不会被重新当成赋值,于是它会去找一个名叫 `CLAUDE_CODE_OAUTH_TOKEN=…`
- *    的命令。`export` + `if` 是唯一不靠 shell 冷知识的写法。
  */
 export function buildRemoteNodeCommand(opts?: {
   vmDir?: string
@@ -297,7 +278,6 @@ export function buildRemoteNodeCommand(opts?: {
     `cd "$HOME"/${vmDir} || exit 1`,
     `export PATH=${VM_NODE_BIN}:"$PATH"`, // 非交互 ssh 不 source rc,补上 node 目录才找得到裸 `node`
     `export SELENA_NODE_TOKEN="$(cat .token)"`,
-    `if [ ! -s ${VM_CREDENTIALS_JSON} ] && [ -s ${VM_OAUTH_TOKEN} ]; then export CLAUDE_CODE_OAUTH_TOKEN="$(cat ${VM_OAUTH_TOKEN})"; fi`,
     `export SELENA_NODE_HOST=127.0.0.1`,
     `export SELENA_NODE_PORT=${vmPort}`,
     `export SELENA_NODE_CWD_ROOT=${cwdRoot}`,

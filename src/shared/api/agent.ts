@@ -34,6 +34,18 @@ import type { TabOptionsPatch } from '../remote'
 import type { UsageDetail, UsageSource } from '../usage-detail'
 import type { ResetVouchers } from '../reset-vouchers'
 
+/**
+ * 一条标签页是从哪段历史会话接回来的(手机上点「历史会话」)。
+ *
+ * `items` = 接回来那一刻那段记录有几条。渲染层补旧记录时**只取前这么多条**:认领可能晚于手机上
+ * 说的下一句(没窗口时能晚很久),那之后的内容记录文件里也有,而它们会经实时事件 / 补课另外送到 ——
+ * 不截断就画两遍。`sessionId` 单独记一份,不用存根上那个:那个会跟着换会话变。
+ */
+export interface TabPast {
+  sessionId: string
+  items: number
+}
+
 /** 主进程开出来的一段对话,由渲染层落成一条标签。 */
 export interface NewTabStub {
   id: string
@@ -42,6 +54,7 @@ export interface NewTabStub {
   sessionId?: string
   title?: string
   model?: string
+  past?: TabPast
   /** 落下之后切过去。 */
   activate?: true
 }
@@ -240,9 +253,8 @@ export interface AgentApi {
   respondQuestion: (requestId: string, answer: AgentAnswer) => void
   /**
    * 一条已批准的 Bash 命令里真的卡在 `sudo` 要密码了 —— 独立于 `onPermissionRequest`,
-   * **绝不经过 Agent SDK 的 transcript**(设计文档
-   * §5.4)。回答走 `respondSudoAskpass`。桌面端 v1 专属:这条通道不在 REMOTE_CHANNELS
-   * 白名单里,已配对的 iOS 设备收不到。
+   * **绝不经过 Agent SDK 的 transcript**(设计文档 §6.5)。回答走 `respondSudoAskpass`。
+   * 同一张卡也投给已配对的手机(REMOTE_CHANNELS),谁先答算谁的。
    */
   onSudoAskpassRequest: (callback: (request: SudoAskpassRequest) => void) => () => void
   /** 回答一次 sudo 密码输入。`password` 为 `null` = 用户取消。Fire-and-forget。 */
@@ -281,10 +293,9 @@ export interface AgentApi {
    */
   usageDetail: (source: UsageSource) => Promise<UsageDetail>
   /**
-   * 重置券(claude.ai 的 Limit resets)。**第三个数据源**:主进程只读 CLI 的 OAuth 凭据直接问
-   * `/api/oauth/usage?cedar_ember=1`,不走会话(见 main/reset-vouchers.ts)。
-   * null = 这一轮没拉到(凭据过期 / 没网 / 令牌没 user:profile),渲染侧保留上一份;
-   * `vouchers: []` = 确实没有券。主进程 5 分钟节流。
+   * 重置券(claude.ai 的 Limit resets)。由 Claude Code 的 `/usage` 界面查,主进程读它记下的结果,
+   * 半小时一次(见 main/reset-vouchers.ts)。
+   * null = 还没拿到过(没登录 / 没网 / 没查成),渲染侧保留上一份;`vouchers: []` = 确实没有券。
    */
   resetVouchers: () => Promise<ResetVouchers | null>
   /** Roll the tab's project files back to a checkpoint (S6). */
@@ -302,8 +313,8 @@ export interface AgentApi {
    *    会话在 VM 里躺着)。见 §5.6 / B4.5。
    *
    * `limit` 缺省 30(同主进程 `listProjectSessions` 的默认值)。侧栏「加载更多」按的就是
-   * 拿更大的 `limit` 重新要一遍整份列表 —— 和手机端 `listHistory` 的翻页是同一套口径
-   * (见 phone-chat.ts `loadHistory`),不是 offset 分页:协议只认「给我最近 N 条」。
+   * 拿更大的 `limit` 重新要一遍整份列表,
+   * 不是 offset 分页:协议只认「给我最近 N 条」。
    */
   sessions: (limit?: number) => Promise<SessionListing>
   /**
@@ -312,7 +323,7 @@ export interface AgentApi {
    * ⚠️ 同 `sessions` 那条理由,回的是三态的 {@link TranscriptLoad} 而不是裸数组:那份 jsonl 在
    *    跑这段会话的机器上,「引擎够不着」和「这段记录已经不在了」必须能分开说。
    */
-  sessionTranscript: (sessionId: string) => Promise<TranscriptLoad>
+  sessionTranscript: (sessionId: string, projectId?: string) => Promise<TranscriptLoad>
   /** Rename a past session (custom title override; '' clears it). Resolves the applied title. */
   renameSession: (sessionId: string, title: string) => Promise<RenameSessionResult>
   /** Replace a past session's tags (user override; '' entries dropped). Resolves the applied list. */

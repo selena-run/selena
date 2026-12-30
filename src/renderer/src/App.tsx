@@ -850,6 +850,7 @@ function App() {
     reorderTabsForProject,
     newTab,
     resumeSessionInNewTab,
+    loadTabPast,
     selectTab,
     stepTab,
     answer,
@@ -1598,7 +1599,7 @@ function App() {
   // `pushNotice` is stable enough for this one-shot signal handler.
   //
   // 'due' 刻意**不在这里** pushNotice:到点提醒由 tasks-scheduler 经秘书的 emitNotice 发出
-  // (以她的身份说话,见 BUTLER-BACKLOG G2),这里再发一条就成了同一件事两条通知。
+  // (以她的身份说话),这里再发一条就成了同一件事两条通知。
   // 逐秒走字不在这里拿(以前的 `elapsedSec`):放在 App 顶层,计时期间整棵 App 每秒重渲。
   // 现在药丸和待办行里那串秒数都是 <TaskClockText>,各自走钟(task-clock.tsx)。
   const { snapshot: taskSnapshot, running: taskRunning } = useTasks((e) => {
@@ -2728,6 +2729,8 @@ function App() {
           const maxItemId = restored.reduce((m, t) => t.items.reduce((mm, it) => Math.max(mm, it.id), m), 0)
           idCounter.current = Math.max(idCounter.current, maxItemId + 1)
         }
+        // 其中从历史里接回来的那几条补出旧记录。**排在上面推进 idCounter 之后** —— 它要发新的条目 id。
+        for (const s of stubs) if (s.past) loadTabPast(s.id, s.projectId, s.past)
         setHomepage(state.homepage ?? '')
         setIconTheme(state.iconTheme ?? '')
         setTheme(state.theme ?? 'auto')
@@ -3136,11 +3139,12 @@ function App() {
 
     // 手机新开的对话落地成一条 tab。**只有渲染层能写 `tabs[]`**(store:save 是整块覆写),
     // 所以 main 只记存根:窗口开着走广播,没窗口时攒着、这里认领一次(见 phone-tabs.ts)。
-    // 没窗口那条路的存根带着 sessionId(那段在没人看着时跑过),见 chat-log 的 tabFromStub。
+    // 存根可能带着 sessionId(那段在没人看着时跑过,或者是从历史里接回来的),见 chat-log 的 tabFromStub。
     // ⚠️ 只有"这个窗口开着的时候"那条路在这儿。**没窗口那批在 hydrate 里认领**(同下面
     //    `onTabClosed` / `onTabOptions` 的理由:在这儿认会和 `store.load()` 抢跑)。
     const adopt = (stub: NewTabStub): void => {
       setTabs((prev) => (prev.some((t) => t.id === stub.id) ? prev : fillTints([...prev, tabFromStub(stub)])))
+      if (stub.past) loadTabPast(stub.id, stub.projectId, stub.past)
       // 手机上那段对话可能挂在一个桌面这边此刻「关着」的历史项目下 —— 只落 tab 不够,项目本身
       // 也得出现在标签条上,不然这条对话在桌面上就是有会话、却翻遍标签条也找不到项目入口。
       // ⚠️ 不在这儿走 reconcileOpen 校验存在性:这个 effect 只挂一次,`adoptTabs()`(冷启动
@@ -3289,8 +3293,7 @@ function App() {
     //    在通知中心里,直到 park 的 finish 撤掉它。重载 / 重开窗口再叫一遍是噪音 —— 主进程
     //    bannerAllowed 的同 key 十分钟节流挡不住「过了十分钟重载一次又叫一遍」。而且重开窗口多半
     //    是人自己点的,有焦点,promptBannerFor 的闸①本来也会挡掉。
-    //    代价说清楚:窗口全关时才弹的卡,没有哪块屏为它叫过横幅(那段时间只有 push-stuck.ts 的
-    //    手机推送,而且只在人离开电脑时才推)。窗口回来时若连手机也没连着,park 的轮询会补投一次
+    //    代价说清楚:窗口全关时才弹的卡,没有哪块屏为它叫过横幅。窗口回来时若连手机也没连着,park 的轮询会补投一次
     //    广播 —— 但它看的是「有没有窗口对象」,窗口一建出来就投,多半赶在这块屏挂上订阅之前,丢了;
     //    手机连着的话连这次补投都没有。所以实际上这种卡在新窗口里只靠补拉画出来、不叫 —— 窗口是
     //    人自己点开的,卡就在眼前。

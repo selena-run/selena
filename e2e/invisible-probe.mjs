@@ -151,7 +151,7 @@ await check('IV4', '看不见也照样驱动得动(截图 + CDP 点击)', async 
 //
 // 这条守的是一类**没有断言会红**的回归:某个探针自己 `electron.launch` 却忘了后台模式,
 // 或者自己 `new BrowserWindow` 而没让它透明 —— 于是别人跑那个探针时,窗口就在他正在工作
-// 的桌面上弹,而套件照样一片绿(2026-08-04 就是这么漏掉 smoke.mjs 和 remote-probe 的假手机)。
+// 的桌面上弹,而套件照样一片绿(2026-08-04 就是这么漏掉 smoke.mjs 的)。
 // 运行期测不了(要真跑每个探针、还要有人看着屏幕),所以判据放源码里。
 await check('IV6', '每个 e2e 入口都走后台模式(没人绕过去)', async () => {
   const { readFileSync } = await import('fs')
@@ -169,8 +169,8 @@ await check('IV6', '每个 e2e 入口都走后台模式(没人绕过去)', async
    * 只要那份 main 里的窗口**每一扇都 `show: false`**,桌面上就见不到它。
    *
    * ⚠️ 这一条是 2026-08-18 补的,补的是**判据本身的退化**:原先只认 `cleanEnv` 这个字面量,
-   * 于是 `point-probe.mjs`(走 `probeSandbox`,内部就是 cleanEnv)和 `sw-probe-selfcheck.mjs`
-   * (自带 `sw-probe-main.cjs`,里面写着 `show: false`)双双被判红 —— 两支实际上一个像素都
+   * 于是 `point-probe.mjs`(走 `probeSandbox`,内部就是 cleanEnv)和自带最小 main 的探针
+   * (里面写着 `show: false`)双双被判红 —— 实际上一个像素都
    * 不上屏。一条长期红着的闸和没有闸是一回事:人会开始跳过它,真漏进来的那个也就没人看见了。
    */
   const ownMainNeverShows = (x) => {

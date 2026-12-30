@@ -2,8 +2,8 @@
 // `$$…$$` / `\(…\)` 公式(md-math.ts;文件预览那档另认单个 `$`)、`> [!NOTE]` 提示块和 `==高亮==`(md-gfm-extras.ts)。
 //
 // 为什么单独一个文件:手机端 import 的是 markdown.ts。这几样的 import 写在那边,哪怕手机那条
-// processor 不开,remark-math 那串也会被打进手机冷启动包(2026-12-17 实测 497.0kB,撞了
-// mobile/src/boundary.test.ts 的 496)。手机端不开它们的理由:没有 KaTeX,样式表里也没有提示块
+// processor 不开,remark-math 那串也会被打进手机内容层的冷启动包(有闸,见
+// scripts/ios-content-size.test.mjs)。手机端不开它们的理由:没有 KaTeX,样式表里也没有提示块
 // 和 mark,开了只是把原样的字换成一块没样式的东西。
 //
 // 安全那道(DOMPurify)仍然是调用方的事,见 markdown.ts 顶部。

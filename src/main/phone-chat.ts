@@ -35,15 +35,19 @@ import { runContext } from './run-context'
 import { isAllowAll, setAllowAll } from './session-allow-all'
 import {
   closeRemoteTab,
+  createRemoteTab,
   isTabClosing,
   pendingTabMeta,
   pruneClosingTabs,
   recentRemoteTab,
+  tabForSession,
   unclaimedRemoteTabIds,
   type UnclaimedTab
 } from './phone-tabs'
+import { OpRefusal } from './phone-op-error'
 import { pendingTabOptionsFor } from './phone-tab-options'
-import { tabLog } from './tab-log'
+import { seedTabLog, tabLog } from './tab-log'
+import { sessionTitles } from './session-titles'
 import { loadState } from './store'
 import { coldLog } from './tab-cold'
 import type { ImageInput, ModelChoice } from '../shared/agent'
@@ -53,7 +57,8 @@ import { CH } from '../shared/api/channels'
 
 // 这两个形状 2026-10-09 搬去了 `shared/remote-proto.ts`(那张表同时喂 TS 和 Swift 两边的
 // 生成器)。字段上那些 ⚠️ 全在那边,别在这儿再写一遍 —— 两份注释漂移比没注释更坏。
-import type { EarlierChat, OpenedChat } from '../shared/remote-proto'
+import type { ChatHistoryReply, EarlierChat, NewChatReply, OpenedChat } from '../shared/remote-proto'
+import type { TabPast } from '../shared/api/agent'
 export type { EarlierChat, OpenedChat }
 
 /**
@@ -129,6 +134,8 @@ interface ChatTab {
   layer?: TabLayer
   /** 是存根变出来的(从没进过 `tabs[]`)。 */
   stub?: true
+  /** 存根专有:从哪段历史会话接回来的。它还没有冷底稿,往前翻读的是那段记录。 */
+  past?: TabPast
 }
 
 /**
@@ -146,7 +153,7 @@ function findChatTab(tabs: readonly TabMeta[], id: string): ChatTab | undefined 
 }
 
 /** `tabs[]` 里那一条(不带日志 —— 日志在 tab-cold)。 */
-type TabMeta = Omit<ChatTab, 'log' | 'stub'>
+type TabMeta = Omit<ChatTab, 'log' | 'stub' | 'past'>
 
 /** 冷底稿在这里挂上:**手机这一侧读日志只有这一个入口**(列表、打开、往前翻都经过它)。 */
 function withMeta(tab: TabMeta): ChatTab {
@@ -162,7 +169,8 @@ function stubTab(id: string, s: UnclaimedTab): ChatTab {
     stub: true,
     ...(s.title ? { title: s.title } : {}),
     ...(s.sessionId ? { sessionId: s.sessionId } : {}),
-    ...(s.createdAt ? { createdAt: s.createdAt } : {})
+    ...(s.createdAt ? { createdAt: s.createdAt } : {}),
+    ...(s.past ? { past: s.past } : {})
   }
 }
 
@@ -275,7 +283,7 @@ export async function listChats(): Promise<ChatSummary[]> {
   )
 
   // 手机上刚关掉、渲染层还没落实的那些不出现在列表里。**放在这儿而不是让手机自己记**:
-  // 手机每次冷启动都是一个新的 browsing context(PWA 从主屏图标进来就是),它记不住
+  // 手机冷启动之后不记得
   // "我刚才关过谁";而没有窗口时那条 tab 会在盘上一直留到下次开机(见 phone-tabs.ts)。
   pruneClosingTabs(liveIds)
 
@@ -314,106 +322,96 @@ export async function listChats(): Promise<ChatSummary[]> {
 }
 
 /**
- * **历史会话** —— `~/.claude/projects` 里那些,不是 `chat.list` 给的“电脑上开着的标签页”。
+ * **历史会话** —— 记录文件里的那些,不是 `chat.list` 给的「电脑上开着的标签页」。手机上是单独一页。
  *
- * 这两件事我一开始搞混了(用户实测:新建的能看到、历史很多看不到)。桌面上它们本来也是
- * 两个地方:标签条 vs 左侧的「历史」。手机上混成一份只会更糊涂,所以分成两个 op、两节列表。
+ * 每个项目各自列(会话按 cwd 分目录),合起来按时间排。
  *
- * 每个项目各自 listSessions(它按 cwd 分目录),合起来按时间排。
+ * `projectId` 给了就**只翻那一个**。⚠️ 这条筛必须在这儿,不能让手机拿全部再自己筛:分页是按条数给的,
+ * 而某个项目可能占了最近的绝大多数 —— 前 30 条里可能只有 3 条属于你选的那个,点「再往前」也几乎不动。
  *
- * `projectId` 给了就**只翻那一个**(手机顶栏选了某个项目)。⚠️ 这条筛必须在这儿,不能让
- * 手机拿全部再自己筛:分页是按条数给的,而某个项目可能占了最近的绝大多数(实测:一个项目
- * 227 段,另两个各二十来段)—— 前 30 条里可能只有 3 条属于你选的那个,屏幕上就只有 3 条,
- * 点「再翻」也几乎不动。顺带它还快得多:只扫一个目录,不是全部。
+ * `more` = 还有没有更早的。多取一条来判,不拿「正好够 limit 条」去猜。
  */
-export async function listHistory(
-  limit = 30,
-  projectId?: string
-): Promise<Array<{ id: string; title: string; projectId: string; projectName: string; at: number }>> {
+export async function listHistory(limit = 30, projectId?: string): Promise<ChatHistoryReply> {
   const { listProjects } = await import('./projects')
   const { listProjectSessions } = await import('./agent')
-  const out: Array<{ id: string; title: string; projectId: string; projectName: string; at: number }> = []
-  // 认不出的 projectId 一律当「全部」—— 那只是没筛,不是错误(而"筛出个空列表"会被读成
-  // "这个项目没有历史",那是假话)。
+  // 认不出的 projectId 一律当「全部」—— 筛出个空列表会被读成"这个项目没有历史",那是假话。
   const all = listProjects().projects
   const scope = projectId ? all.filter((p) => p.id === projectId) : all
   const targets = scope.length > 0 ? scope : all
-  // ⚠️ **只有点定了某个项目才允许把引擎叫起来。** 全部项目那一趟是扇出扫描:里面每一台
-  //    离线引擎都要白等一次 ssh + pollHealth(~12 秒),两台就已经超过手机端 `askSlow`
-  //    之外那些 10 秒的口子,并且把这一屏历史整体拖红(2026-08-26 用户实测的正是这条路)。
-  //    而顶栏点了某个项目 = 明确说"我要看这个",那一趟等得起(60 秒预算),失败也有冷却兜着。
-  const opts = { ifLive: !projectId }
-  // ⚠️ 逐项目**并发**:串行时总耗时是各项目之和,一台慢引擎就能把整屏拖超时;并发之后
-  //    总耗时是最慢那一支。项目之间没有任何顺序依赖(下面统一按时间排)。
+  // ⚠️ **只有点定了某个项目才允许把引擎叫起来。** 全部项目那一趟是扇出扫描:每一台离线引擎都要
+  //    白等一次 ssh + pollHealth(~12 秒),会把这一屏整体拖过手机的等待上限。
+  const opts = { ifLive: !(projectId && scope.length > 0) }
+  // 逐项目**并发**:总耗时是最慢那一支,不是各项目之和。
+  // 每个项目都要按**总数**去取,不能各取 limit/N —— 历史是按时间混排的。
+  const unreachable: string[] = []
   const per = await Promise.all(
     targets.map(async (p) => {
-      try {
-        // ⚠️ 每个项目都要按**总数**去取,不能各取 limit/3 —— 历史是按时间混排的,
-        //    某个项目可能占了最近的绝大多数(实测:一个项目 227 段,另两个各二十来段)。
-        // ⚠️ `error` 在时 `sessions` 一定是空的,这里**照旧跳过**(不给手机报错):同一次翻页
-        //    里别的项目可能好着,让一台连不上的引擎把整份历史清空是更坏的结果。桌面侧栏那边
-        //    会把这句话说出口(它一次只看一个项目)。
-        return (await listProjectSessions(p.dir, limit, opts)).sessions.map((s) => ({
-          id: s.id,
-          title: s.title || '(没有标题)',
-          projectId: p.id,
-          projectName: p.name,
-          at: s.mtime
-        }))
-      } catch {
-        // 某个项目的目录读不了,不该让整份历史空掉 —— 跳过它,别的照给。
-        return []
-      }
+      const got = await listProjectSessions(p.dir, limit + 1, opts)
+      // 一台连不上的引擎不该让整份历史空掉,但也不能一声不响:少了哪个项目要点名。
+      if (got.error) unreachable.push(p.name)
+      return got.sessions.map((s) => ({
+        id: s.id,
+        title: s.title || '(没有标题)',
+        projectId: p.id,
+        projectName: p.name,
+        at: s.mtime
+      }))
     })
   )
-  for (const rows of per) out.push(...rows)
-  // 新的在前。**分页**而不是写死上限:一个项目就可能有两百多段,砍到 30 等于"看不到历史"
-  //(用户实测)。手机上按 30 一屏往下翻。
-  return out.sort((a, b) => b.at - a.at).slice(0, limit)
+  const rows = per.flat().sort((a, b) => b.at - a.at)
+  return {
+    sessions: rows.slice(0, limit),
+    more: rows.length > limit,
+    ...(unreachable.length ? { unreachable } : {})
+  }
 }
 
-/**
- * 打开一段历史会话:**只读**。
- *
- * 要接着聊得回电脑上点「继续」—— 手机上刻意不给 resume:那会在这台机器上起一段新会话、
- * 却没有对应的 tab 落在 `tabs[]` 里(那个 blob 只有渲染层能写),于是它在电脑上看不见也
- * 关不掉。等第 6 期把日志搬进 sidecar 之后再说。
- */
-export async function openSession(sessionId: string): Promise<ServedChat> {
-  // ⚠️ 那份 jsonl 在**跑这段会话的那台机器**上。原来这里直读本机盘 ⇒ 远程项目的每一段历史
-  //    在手机上都是一句「这段历史读不出来了(记录可能已经不在)」,而记录就在 VM 里躺着。
-  //    手上只有 sessionId,所以先找归属项目(见 projectDirForSession 的代价说明)。
-  const { projectDirForSession, transcriptAt } = await import('./session-repo')
-  const dir = await projectDirForSession(sessionId)
-  if (!dir) throw new Error('这段历史读不出来了(记录可能已经不在)。')
-  // `transcriptAt` 读不到那台引擎时**抛**,那句话原样递给手机(含引擎名和修法)——
-  // 别在这儿翻译成「记录可能已经不在」:那是在替一台够不着的机器说话。
-  const items = await transcriptAt(dir, sessionId)
-  if (!items || items.length === 0) throw new Error('这段历史读不出来了(记录可能已经不在)。')
-  const from = Math.max(0, items.length - FIRST_PAGE)
-  const lines = stripRawHunks(linesFromLog(items.slice(from) as unknown[]))
-  // 这一段里的文件行,手机点得开 —— 见 openChat 里同一句上面的理由。
-  noteSessionFilesFromLines(lines)
-  // 历史是**只读快照**,不接实时(它的 id 是 sessionId,事件的 `runId` 永远对不上)。`seq` 仍然
-  // 给当下的环尾,让那道去重门在这条路上也有个不会误伤的坐标。
-  // 项目名按目录认(手上只有 sessionId,归属项目是 projectDirForSession 刚找出来的那个目录)。
-  const { listProjects } = await import('./projects')
-  const projectName = listProjects().projects.find((p) => p.dir === dir)?.name
-  return {
-    id: sessionId,
-    title: '历史',
-    lines,
-    gap: false,
-    busy: false,
-    cursor: from,
-    seq: backlogSince(stateWatermark()).latest,
-    ...(projectName ? { projectName } : {})
+/** 读会话记录。节点够不着时那句话(哪一台、怎么修)要原样到手机,所以换成 `OpRefusal` 抛。 */
+async function readTranscript(dir: string, sessionId: string): ReturnType<typeof import('./session-repo').transcriptAt> {
+  const { SessionsUnreachable, transcriptAt } = await import('./session-repo')
+  try {
+    return await transcriptAt(dir, sessionId, { withImages: true })
+  } catch (err) {
+    throw err instanceof SessionsUnreachable ? new OpRefusal(err.message) : err
   }
 }
 
 /**
- * 再往前翻一页,**冷底稿**那一段(磁盘上原始的 `log`:主对话是 tab-cold.ts 里那份,历史会话是
- * CLI 的 JSONL)。游标是这个数组自己的下标。
+ * 把一段历史会话接回来接着聊:落成电脑上的一条标签页,回它的 id —— 手机拿这个 id 走普通的
+ * `chat.open` / `chat.send`,和别的对话没有区别。口径同桌面从历史里点开一段(`openHistorySession`):
+ * 已经有标签页接着它的,回那一条。
+ *
+ * 会话归别的引擎 / 别的账号的那些情况不在这儿拦:说第一句时 `settleResume` 和
+ * `startedByOtherLogin` 照样管。
+ */
+export async function resumeSession(sessionId: string): Promise<NewChatReply> {
+  const open = tabForSession(sessionId)
+  if (open) return open
+  // ⚠️ 那份记录在**跑这段会话的那台机器**上,手上只有 sessionId,所以先找归属项目
+  //    (见 projectDirForSession 的代价说明)。
+  const { projectDirForSession, sessionInfoAt } = await import('./session-repo')
+  const { listProjects } = await import('./projects')
+  const dir = await projectDirForSession(sessionId)
+  const project = dir ? listProjects().projects.find((p) => p.dir === dir) : undefined
+  if (!dir || !project) throw new OpRefusal('没找到这段对话的记录:可能已经删了,也可能它所在的那台节点现在连不上。')
+  const [items, info] = await Promise.all([
+    readTranscript(dir, sessionId),
+    sessionInfoAt(dir, sessionId)
+  ])
+  if (!items) throw new OpRefusal('这段对话的记录已经不在了。')
+  const title = (sessionTitles()[sessionId] ?? (info?.summary || info?.firstPrompt || '')).trim().slice(0, 80)
+
+  // 读记录那几百毫秒里可能又点了一下(或者电脑上刚点开同一段)。从这里到开出来之间没有 await。
+  const raced = tabForSession(sessionId)
+  if (raced) return raced
+  const made = createRemoteTab(project.id, { ...(title ? { title } : {}), past: { sessionId, items: items.length } })
+  seedTabLog(made.id, linesFromLog(items as unknown[]))
+  return made
+}
+
+/**
+ * 再往前翻一页,**冷底稿**那一段(磁盘上原始的 `log`:tab-cold.ts 里那份;刚从历史里接回来、还没
+ * 被渲染层认领的,是会话记录本身)。游标是这个数组自己的下标。
  *
  * 游标一律夹回范围内:手机手上那份可能比磁盘旧(比如这段对话在电脑上被整理过)。
  * 越界当"前面没有了"处理,而不是报错 —— 那只是没得翻,不是坏了。
@@ -427,6 +425,16 @@ function earlierFromCold(log: unknown[], cursor: number): EarlierChat {
   // (session-files.ts 那条不变式),不补这一句,老对话里的文件行就是看得见点不开。
   noteSessionFilesFromLines(lines)
   return { lines, cursor: from }
+}
+
+/**
+ * 接回来、还没被渲染层认领的那段,往前翻时的底稿 = 会话记录本身(没窗口时它一直没有 tab-cold 那份)。
+ * 权威日志只垫了最后一截(`linesFromLog` 一次最多折 MAX_LINES 行),更早的从这儿出。记录没了就当"前面没有了";**节点够不着照旧抛**。
+ */
+async function pastLog(sessionId: string): Promise<unknown[]> {
+  const { projectDirForSession } = await import('./session-repo')
+  const dir = await projectDirForSession(sessionId)
+  return dir ? ((await readTranscript(dir, sessionId)) ?? []) : []
 }
 
 /**
@@ -457,22 +465,10 @@ function earlierFromCold(log: unknown[], cursor: number): EarlierChat {
  *
  * ⚠️ `earlierChat` 只有手机在用(`src/main/*.ts` 里除这个文件自己和测试外没有别的调用方),
  * 这是一处自包含的改动。
- *
- * @param history 打开的是历史会话(id 是 sessionId、日志在 CLI 的 JSONL 里),不是 tab —— 这条路
- *   读的是 CLI 的记录,和这份权威日志无关,**别误伤**。
  */
-export async function earlierChat(id: string, cursor: number, history = false, isLogCursor = false): Promise<EarlierChat> {
-  if (history) {
-    // 同 openSession:记录在跑这段会话的机器上。找不到归属项目就当"前面没有了"
-    // (往前翻不该因为这个报错),但**引擎够不着时照旧抛** —— 让那句话说出口。
-    const { projectDirForSession, transcriptAt } = await import('./session-repo')
-    const dir = await projectDirForSession(id)
-    const log = dir ? ((await transcriptAt(dir, id)) ?? []) as unknown[] : []
-    return { ...earlierFromCold(log, cursor), isLogCursor: false }
-  }
-
+export async function earlierChat(id: string, cursor: number, isLogCursor = false): Promise<EarlierChat> {
   const tab = findChatTab(loadState().tabs, id)
-  const cold = Array.isArray(tab?.log) ? tab.log : []
+  const cold = tab?.past ? await pastLog(tab.past.sessionId) : Array.isArray(tab?.log) ? tab.log : []
 
   if (!isLogCursor) return { ...earlierFromCold(cold, cursor), isLogCursor: false }
 
@@ -794,7 +790,7 @@ export async function sendToChat(
  *  ③ 手机的列表当场就得少一条 —— 那由 `closing` 那张表在 `listChats` 里挡着。
  * ①②③ 全在 `closeRemoteTab` + `closeTabSession` 里,这儿只做那道"认不认识这个 id"。
  *
- * ⚠️ **不删记录**:会话的 JSONL 还在 `~/.claude/projects` 下,手机上「以前的对话」那一节
+ * ⚠️ **不删记录**:会话的 JSONL 还在 `~/.claude/projects` 下,电脑的历史对话
  * 仍然翻得到。关掉 ≠ 删掉。
  */
 export async function closeChat(tabId: string): Promise<{ ok: true }> {

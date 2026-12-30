@@ -242,6 +242,39 @@ describe('useTabs · resumeSessionInNewTab', () => {
   })
 })
 
+describe('useTabs · loadTabPast(手机上接回来的历史会话)', () => {
+  const texts = (id: string): string[] =>
+    (latest?.tabs.find((t) => t.id === id)?.items ?? []).filter((it) => it.kind === 'user').map((it) => ('text' in it ? it.text : ''))
+
+  it('★★ 旧记录补在前面,这期间已经来的实时内容留在后面;接回来之后才说的那几条不重复取', async () => {
+    let give = (_: unknown): void => {}
+    sessionTranscript.mockReturnValue(new Promise((r) => (give = r)))
+    const id = latest?.activeId ?? ''
+    act(() => latest?.loadTabPast(id, 'p2', { sessionId: 's-old', items: 2 }))
+    expect(sessionTranscript).toHaveBeenCalledWith('s-old', 'p2') // 按它自己的项目读,不按当前项目
+    expect(latest?.tabs.find((t) => t.id === id)?.items).toHaveLength(1)
+    // 手机接回来就问了一句,已经从实时那条路画上了;记录里也有了它。
+    act(() => latest?.patchTab(id, (t) => ({ ...t, items: [...t.items, { id: 9001, kind: 'user', text: '新问的' }] })))
+    await act(async () =>
+      give({ items: [{ kind: 'user', text: '旧一' }, { kind: 'user', text: '旧二' }, { kind: 'user', text: '新问的' }] })
+    )
+    expect(texts(id)).toEqual(['旧一', '旧二', '新问的'])
+    const items = latest?.tabs.find((t) => t.id === id)?.items ?? []
+    expect(items.some((it) => it.kind === 'notice' && it.noticeKind === 'progress')).toBe(false)
+    expect(new Set(items.map((it) => it.id)).size).toBe(items.length)
+  })
+
+  it('读不出来 ⇒ 换成一句话,实时内容不动', async () => {
+    sessionTranscript.mockRejectedValue(new Error('nope'))
+    const id = latest?.activeId ?? ''
+    act(() => latest?.patchTab(id, (t) => ({ ...t, items: [{ id: 9001, kind: 'user', text: '新问的' }] })))
+    await act(async () => latest?.loadTabPast(id, 'p1', { sessionId: 's-old', items: 2 }))
+    const items = latest?.tabs.find((t) => t.id === id)?.items ?? []
+    expect(items[0]?.kind === 'notice' ? items[0].text : '').toContain('没能载入')
+    expect(texts(id)).toEqual(['新问的'])
+  })
+})
+
 describe('useTabs · 标签集合跟当前项目保持一致', () => {
   it('切到一个还没有标签的项目,自动补一条空标签并激活它', () => {
     pidProp = 'p2'

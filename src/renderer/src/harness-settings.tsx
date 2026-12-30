@@ -1545,8 +1545,8 @@ export function HarnessGitCredsEditor(props: {
  *
  * ⚠️ **`auth` 必须排在 `node` 前面,别再换回来。** 这个数组的顺序就是人按按钮的顺序,而
  * 两步之间是**单向硬依赖**:用 Claude 登录的那条记录,`node` 会先探 `~/.claude/.credentials.json`,
- * 探不到直接抛错(见 `colima-provision.ts` 的 `needsClaudeLogin`);而 `auth` 只是裸 ssh 跑一条
- * `claude auth login`,不碰隧道、不碰 bundle、**不要 `node` 的任何产出**。
+ * 探不到直接抛错(见 `colima-provision.ts` 的 `needsClaudeLogin`);而 `auth` 只要 ssh 进得去,
+ * 不碰隧道、不碰 bundle、**不要 `node` 的任何产出**。
  *
  * 2026-08-25 之前反着排,后果是向导把人按顺序领进一个必然失败的步骤,再靠一段「其实你该先跑后面
  * 那步」的提示往回捞。修法不是把提示写得更清楚,是把顺序摆对。
@@ -1558,7 +1558,7 @@ const PROVISION_STEPS: ReadonlyArray<{ step: ProvisionStep; title: string; actio
   { step: 'tooling', title: '看看家伙齐不齐', action: '探一下' },
   { step: 'vm', title: '把这台 VM 起起来', action: 'colima start' },
   { step: 'runtime', title: '装 VM 里的运行时', action: '装 node / claude / 依赖' },
-  { step: 'auth', title: 'VM 里登录 Claude', action: '开始授权', only: 'claude-code' },
+  { step: 'auth', title: 'VM 里登录 Claude', action: '我已登录,检查一下', only: 'claude-code' },
   { step: 'node', title: '装执行节点', action: '推 bundle 并连上' }
 ]
 const STEP_NO = ['①', '②', '③', '④', '⑤', '⑥']
@@ -1573,8 +1573,8 @@ const STEP_NO = ['①', '②', '③', '④', '⑤', '⑥']
  * 失败原因只存在于那些工具自己的输出里,折叠成一句「建不起来」等于把唯一的线索扔了。而人接下来
  * 要做的第一件事恰好就是「把那条命令抄进终端自己跑一遍」—— 所以命令得是能直接选中复制的一行。
  *
- * 第 ④ 步的形状是「我给你 URL,你去 mac 浏览器授权,把 code 粘回来」:那个 OAuth 回调落在
- * `platform.claude.com`(实测)⇒ VM 不需要浏览器、不需要入站端口、不需要再开一条端口转发。
+ * 第 ④ 步和本机登录框(overlays.tsx 的 `LoginModal`)同一个形状:给一条命令,人在自己的终端里登录,
+ * 回来点一下验收。登录过程 Selena 不经手。
  */
 export function HarnessProvision(props: {
   h: Harness
@@ -1607,9 +1607,9 @@ export function HarnessProvision(props: {
    * 绝不敢盖人刚刚亲手填的 —— 后者的症状是「我填了 32,探测一跑就变回 8」。
    */
   const touched = useRef(false)
-  const [code, setCode] = useState('')
-  /** ④a 拿到的授权地址(拿到之后这一步换成"粘 code"的形态)。 */
-  const [authUrl, setAuthUrl] = useState('')
+  /** ④ 那条登录命令。undefined = 还在问主进程;'' = 没问到。 */
+  const [authCmd, setAuthCmd] = useState<string | undefined>(undefined)
+  const [authCopied, setAuthCopied] = useState(false)
 
   // 订实时输出。**只收这台节点的**:两张卡同时开着向导时,不过滤就会把另一台的 colima 日志
   // 刷进这一张(而两台的输出长得一模一样,根本分不出来)。
@@ -1622,14 +1622,18 @@ export function HarnessProvision(props: {
     return off
   }, [open, h.id])
 
-  // 卡收起 / 组件卸载时把在途授权杀掉 —— 那是一条**真的 ssh 进程**在等人粘 code(5 分钟 TTL)。
-  // 不杀的话,人关了卡以为取消了,而那头还挂着一个占 pty 的进程。
+  const needsLogin = steps.some((x) => x.step === 'auth')
   useEffect(() => {
-    if (open) return
-    setAuthUrl('')
-    void window.api.harness.provisionAuthCancel(h.id)
-  }, [open, h.id])
-  useEffect(() => () => void window.api.harness.provisionAuthCancel(h.id), [h.id])
+    if (!open || !needsLogin) return
+    let alive = true
+    window.api.harness.provisionAuthCommand(h.id).then(
+      (c) => alive && setAuthCmd(c),
+      () => alive && setAuthCmd('')
+    )
+    return () => {
+      alive = false
+    }
+  }, [open, needsLogin, h.id])
 
   const step = async (s: ProvisionStep, run: () => Promise<ProvisionResult>): Promise<void> => {
     setRunning(s)
@@ -1637,7 +1641,6 @@ export function HarnessProvision(props: {
     try {
       const r = await run()
       setRes((prev) => ({ ...prev, [s]: r }))
-      if (s === 'auth') setAuthUrl(r.authUrl ?? '')
       // ① 探到了这台 VM 的**真实规格**:记录里没存过、人这一轮也没动过表单时,用真值把那三格
       // 填上。不这么做的话表单显示的是一个凭空的默认值(实测这台 default 是 30G,而默认写 60),
       // 而人会以为「保持现状」—— 按下去其实是在申请一次要先 stop 的扩容。
@@ -1680,21 +1683,7 @@ export function HarnessProvision(props: {
     else if (s === 'vm') void step(s, () => api.provisionVm(h.id, spec))
     else if (s === 'runtime') void step(s, () => api.provisionRuntime(h.id))
     else if (s === 'node') void step(s, () => api.provisionNode(h.id))
-    else void step(s, () => api.provisionAuthStart(h.id))
-  }
-
-  const submitCode = (): void => {
-    const c = code.trim()
-    if (!c) return
-    setCode('')
-    setAuthUrl('')
-    void step('auth', async () => {
-      const r = await window.api.harness.provisionAuthCode(h.id, c)
-      if (!r.ok) return r
-      // 粘完立刻验收 —— 「粘上了」和「登上了」是两件事,而只有后者才算这台节点建完了。
-      // 显示 status 那一份(它带 authStatus,是真正的闸)。
-      return window.api.harness.provisionAuthStatus(h.id)
-    })
+    else void step(s, () => api.provisionAuthStatus(h.id))
   }
 
   if (!open) {
@@ -1832,6 +1821,43 @@ export function HarnessProvision(props: {
               </span>
             )}
 
+            {/* ④ 的命令放在按钮上面:先去终端登录,再回来点检查。 */}
+            {s === 'auth' && (
+              <>
+                <span className="settings__hint">
+                  {authCmd === '' ? (
+                    <>
+                      没拿到那条登录命令。手工做:<code>ssh</code> 进这台 VM,跑 <code>claude auth login --claudeai</code>。
+                    </>
+                  ) : (
+                    <>
+                      在<b>你自己的终端</b>里跑下面这条命令:它会给一个地址,在这台 Mac 的浏览器里打开、授权,再把页面给的
+                      code 粘回<b>终端</b>。登完回来点「我已登录」。
+                    </>
+                  )}
+                </span>
+                {authCmd !== '' && (
+                  <div className="loginmodal__cmd-row">
+                    <code className="loginmodal__cmd" data-vm-login-command="">
+                      {authCmd ?? '…'}
+                    </code>
+                    <button
+                      className="settings__btn"
+                      type="button"
+                      disabled={!authCmd}
+                      onClick={() => {
+                        if (!authCmd) return
+                        window.api.clipboard.writeText(authCmd)
+                        setAuthCopied(true)
+                      }}
+                    >
+                      {authCopied ? '已复制' : '复制命令'}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+
             <div className="harness__actions">
               {/* 这一步的主动作:实心强调色。向导每张卡里只有这一颗要按,次要色会让人找不到它。 */}
               <button
@@ -1893,48 +1919,7 @@ export function HarnessProvision(props: {
               </>
             )}
 
-            {/* ④ 拿到 URL 之后的形态:去浏览器 → 粘 code 回来。 */}
-            {s === 'auth' && authUrl && (
-              <>
-                <span className="settings__hint settings__hint--accent">
-                  在<b>这台 Mac 的浏览器</b>里打开下面这个地址授权,然后把它给你的 code 粘回来。
-                  (回调落在 platform.claude.com,所以 VM 那头不需要浏览器、也不用再开端口。)
-                </span>
-                <div className="mcp__secret">
-                  <button
-                    className="mcp__secret-save"
-                    type="button"
-                    onClick={() => window.api.browser.openExternal(authUrl)}
-                  >
-                    去浏览器打开
-                  </button>
-                  <input className="settings__input mcp__secret-input" type="text" readOnly value={authUrl} />
-                </div>
-                <div className="mcp__secret">
-                  <span className="mcp__secret-name">粘 code</span>
-                  <input
-                    className="settings__input mcp__secret-input"
-                    type="text"
-                    spellCheck={false}
-                    autoComplete="off"
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') submitCode()
-                    }}
-                  />
-                  <button className="mcp__secret-save" type="button" disabled={!code.trim()} onClick={submitCode}>
-                    提交
-                  </button>
-                </div>
-                <span className="settings__hint">
-                  那条 <code>claude auth login</code> 就挂在那儿等这一下,<b>5 分钟不粘会被杀掉</b>(不留孤儿进程)——
-                  超时了就再按一次「开始授权」重来。
-                </span>
-              </>
-            )}
-
-            {/* ④c 的验收结论。**这是整个向导的闸**:它绿了才算这台节点建完。 */}
+            {/* ④ 的验收结论。**这是整个向导的闸**:它绿了才算这台节点建完。 */}
             {s === 'auth' && r?.authStatus && (
               <span className={`settings__hint${r.authStatus.loggedIn ? ' settings__hint--accent' : ' settings__hint--bad'}`}>
                 {r.authStatus.loggedIn ? (
@@ -1943,7 +1928,7 @@ export function HarnessProvision(props: {
                     VM 里登上了(<code>{r.authStatus.authMethod}</code>)。这台节点可以用了 —— 去顶部把某个项目切到它上面。
                   </>
                 ) : (
-                  <>还是没登上(authMethod {r.authStatus.authMethod})—— 再按一次「开始授权」,注意 code 要粘完整。</>
+                  <>还是没登上(authMethod {r.authStatus.authMethod})—— 在终端里跑完上面那条命令,再检查一次。</>
                 )}
               </span>
             )}

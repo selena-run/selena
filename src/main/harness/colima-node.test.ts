@@ -1,5 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest'
-import { mkdtempSync, writeFileSync } from 'fs'
+import { execFileSync } from 'child_process'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 import { createHash } from 'crypto'
@@ -149,21 +150,8 @@ describe('colima-node · 远端启动命令', () => {
     expect(cmd.startsWith('cd "$HOME"/selena-node')).toBe(true)
   })
 
-  // ★★ 凭据注入是**条件**的,而且条件的方向不能反 —— 这一条钉的就是那个方向(§3.4 / B4)。
-  //
-  // 为什么不能无条件注入 `CLAUDE_CODE_OAUTH_TOKEN`:env 和 `.credentials.json` 谁优先,我们**没有
-  // 实测依据**。硬注入一把老的 `sk-ant-oat01` 万一压过了刚 `claude auth login` 拿到的好凭据,症状是
-  // 「向导四步全绿、`claude auth status` 说 loggedIn,一说话就 Not logged in」—— 两个都对着的诊断,
-  // 谁也想不到去怀疑 env。所以:`.credentials.json` 在就一个字节都不注入,两种优先级下都对。
-  it('★ credentials.json 在就不注入 env,只有它不在、老 token 在时才注入', () => {
-    const cmd = buildRemoteNodeCommand()
-    expect(cmd).toContain('if [ ! -s "$HOME"/.claude/.credentials.json ] && [ -s "$HOME"/.claude/.oauth-token ]; then')
-    expect(cmd).toContain('export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$HOME"/.claude/.oauth-token)"')
-    // ⛔ 「赋值前缀 + exec」那种写法是**错的**:shell 在参数展开**之前**就解析完赋值前缀,
-    //    `${OAT:+FOO="$OAT"} exec node …` 展开出来的东西不会被重新当成赋值,而是被当成命令名。
-    expect(cmd).not.toContain('${OAT:+')
-    // 条件那句必须排在 exec 之前(排后面就永远跑不到)
-    expect(cmd.indexOf('CLAUDE_CODE_OAUTH_TOKEN')).toBeLessThan(cmd.indexOf('exec node'))
+  it('★ Claude 的登录一个字都不带:CLI 自己读那台机器上的登录文件', () => {
+    expect(buildRemoteNodeCommand()).not.toMatch(/OAUTH|\.claude|ANTHROPIC/)
   })
 
   it('自定义端口/目录能透传', () => {
@@ -389,58 +377,43 @@ describe('colima-node · bundle 找得到(A1 打包链)', () => {
 
 // ── A2:VM 内 Claude 凭证自检 ────────────────────────────────────────────────────
 //
-// 为什么值得一条专门的探针:远端启动命令里 `CLAUDE_CODE_OAUTH_TOKEN="$(cat …)"` 在文件不存在时
-// **不会**让启动失败 —— 变量取空串,节点起、health 200、隧道通,坏在之后每一轮都认证失败,
+// 为什么值得一条专门的探针:VM 里没登 Claude **不会**让启动失败 —— 节点起、health 200、隧道通,坏在之后每一轮都认证失败,
 // 而那个错要穿过 ssh→ws→翻译层才到人眼前。所以要在起节点前问一句、拒得干脆。
 describe('colima-node · VM 凭证自检(A2)', () => {
-  it('探针只输出一行五形态,且**不回显凭证内容**', () => {
-    const cmd = buildCredentialProbeCommand()
-    expect(cmd).toContain('"$HOME"/.claude/.credentials.json')
-    expect(cmd).toContain('"$HOME"/.claude/.oauth-token')
-    for (const s of ['echo missing', 'echo empty', 'echo empty-login', 'echo "login ', 'echo "token ']) {
-      expect(cmd).toContain(s)
+  it('★ 探针在真 shell 里跑:三种形态各归各位,且**不回显凭证内容**', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cred-probe-'))
+    const file = join(dir, 'c.json')
+    const probe = (): string => execFileSync('/bin/sh', ['-c', buildCredentialProbeCommand({ credentialsPath: file })], { encoding: 'utf8' })
+    try {
+      expect(probe()).toBe('missing\n')
+      writeFileSync(file, '')
+      expect(probe()).toBe('empty-login\n') // 空文件也满足 -f:「非空」必须先判
+      writeFileSync(file, 'secret-'.repeat(20))
+      expect(probe()).toBe('login 140\n')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
-    expect(cmd).toContain('wc -c') // 字节数够判空,而且泄露不了什么
-    expect(cmd).not.toContain('cat "$c"') // ⛔ 凭证内容一旦进 stdout 就落进日志/回滚缓冲
-    expect(cmd).not.toContain('cat "$t"')
+    expect(buildCredentialProbeCommand()).toContain('c="$HOME"/.claude/.credentials.json;')
   })
 
-  // ★ 探针的五个分支顺序 = 优先级,必须和 buildRemoteNodeCommand 里那个 `if` **同向**。
-  //   反了的下场不是崩,是一句自相矛盾的诊断:「自检说走 token 那条」而启动时走了 login 那条。
-  it('★ 探针的优先级顺序:credentials.json 先于 oauth-token', () => {
-    const cmd = buildCredentialProbeCommand()
-    expect(cmd.indexOf('echo "login ')).toBeLessThan(cmd.indexOf('echo "token '))
-    // 「非空」判在「存在」判之前 —— 反了就永远报 empty(空文件也满足 -f)
-    expect(cmd.indexOf('[ -s "$c" ]')).toBeLessThan(cmd.indexOf('[ -f "$c" ]'))
-    expect(cmd.indexOf('[ -s "$t" ]')).toBeLessThan(cmd.indexOf('[ -f "$t" ]'))
-    // 路径可覆写(测里注入假路径)
-    expect(buildCredentialProbeCommand({ credentialsPath: '/x/c', tokenPath: '/x/t' })).toContain('c=/x/c; t=/x/t;')
-  })
-
-  it('parseCredentialProbe:五形态各归各位,读不懂的记 unknown 并留原文', () => {
+  it('parseCredentialProbe:三形态各归各位,读不懂的记 unknown 并留原文', () => {
     expect(parseCredentialProbe('login 412')).toEqual({ kind: 'login', bytes: 412, raw: 'login 412' })
-    expect(parseCredentialProbe('token 108\n')).toEqual({ kind: 'token', bytes: 108, raw: 'token 108' })
     expect(parseCredentialProbe('empty-login')).toEqual({ kind: 'empty-login', bytes: null, raw: 'empty-login' })
-    expect(parseCredentialProbe('empty')).toEqual({ kind: 'empty', bytes: null, raw: 'empty' })
     expect(parseCredentialProbe('missing')).toEqual({ kind: 'missing', bytes: null, raw: 'missing' })
     expect(parseCredentialProbe('bash: syntax error').kind).toBe('unknown')
     // ssh 常在正文前塞 banner / Warning:判据取**最后一行**
     expect(parseCredentialProbe('Warning: Permanently added …\nlogin 412').kind).toBe('login')
   })
 
-  it('凭证正常(百来字节)→ null,即放行 —— 两条路都算正常', () => {
-    expect(describeCredentialProbe('login 412', HINT)).toBeNull()
-    expect(describeCredentialProbe('token 108', HINT)).toBeNull()
-    expect(describeCredentialProbe('token 108\n', HINT)).toBeNull()
+  it('凭证正常(百来字节)→ null,即放行', () => {
+    expect(describeCredentialProbe('login 412\n', HINT)).toBeNull()
   })
 
   it('★ 文件不在 / 是空的 → 拒,且说清去**哪一台** VM 里敲什么', () => {
-    for (const raw of ['missing', 'empty', 'empty-login']) {
+    for (const raw of ['missing', 'empty-login']) {
       const msg = describeCredentialProbe(raw, HINT)
       expect(msg).toBeTruthy()
-      // 修法首推向导(它把 URL 递出来、把 code 递回去),手工那条 `claude auth login` 留着兜底 ——
-      // 向导起不来的时候人还得有路走。⛔ 不再指 `claude setup-token`:那条拿到的是不会自动续期的
-      // 长期令牌,过期时的症状(说话就 Not logged in)和"没登录"长得一样。
+      // 修法首推向导,手工那条 `claude auth login` 留着兜底 —— 向导起不来的时候人还得有路走。
       expect(msg).toContain('向导')
       expect(msg).toContain('claude auth login')
       // ★ 多台引擎之后:这句必须指向出问题的那台。糊上默认那台的坐标,人照着敲就登错机器,
@@ -448,18 +421,15 @@ describe('colima-node · VM 凭证自检(A2)', () => {
       expect(msg).toContain('lima-colima-b')
       expect(msg).toContain('/cfg-b/ssh.config')
     }
-    // ★ 三档必须说**不一样**的话。钉的是这个区分,不是某个具体措辞 —— 文案精简过一轮
+    // ★ 两档必须说**不一样**的话。钉的是这个区分,不是某个具体措辞 —— 文案精简过一轮
     //   (2026-08-25),锚点换成各档独有的那个词。
     expect(describeCredentialProbe('missing', HINT)).toContain('没有 Claude 凭据')
-    expect(describeCredentialProbe('empty', HINT)).toContain('.oauth-token 是空文件')
     // 空的 credentials.json 是「授权中途断了」的独有痕迹,和"从没登过"分开说
     expect(describeCredentialProbe('empty-login', HINT)).toContain('上次授权没走完')
   })
 
   it('文件在但小得不像令牌(占位符/空行)→ 拒,并把字节数和**是哪个文件**说出来', () => {
-    expect(describeCredentialProbe('token 3', HINT)).toContain('3 字节')
-    expect(describeCredentialProbe('token 3', HINT)).toContain('.oauth-token')
-    expect(describeCredentialProbe('login 5', HINT)).toContain('.credentials.json')
+    expect(describeCredentialProbe('login 3', HINT)).toContain('.credentials.json 只有 3 字节')
   })
 
   // 探针的输出形状变了 / ssh 吐了别的东西 —— fail closed:不认识就不放行,别猜。
@@ -843,7 +813,7 @@ describe('colima-node · 端口自动避让(pickFreeLocalPort)', () => {
 
 // ── 起不来的引擎:30 秒冷却 ────────────────────────────────────────────────────────
 //
-// 背景(2026-08-26 用户实测「PWA 里看不到历史会话,显示超时」):VM 没起来时 `startNode` 要走到
+// 背景(2026-08-26 用户实测「手机上看不到历史会话,显示超时」):VM 没起来时 `startNode` 要走到
 // `pollHealth` 才判死,那一档是 24×500ms ≈ 12 秒。而手机端列一份对话是**按项目扇出**的 ——
 // 同一台死引擎上挂两个项目就是两次 12 秒,而 `chat.list` 只有 10 秒预算,整份列表红掉。
 // 冷却省的正是"第二次起及以后"的那 12 秒。

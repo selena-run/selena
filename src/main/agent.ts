@@ -638,8 +638,8 @@ export function createSession(config: SessionConfig, handlers: SessionHandlers, 
       if (toolName === 'ExitPlanMode') noteModeChanged('edit')
       // 批这张卡只是「以后这条命令真要密码时可以用 Selena 弹框」——密码输入本身是惰性的,
       // 等 sudo 真的调 SUDO_ASKPASS helper 才发生(见 sudo-askpass.ts 文件头)。没有
-      // `requestAskpassPassword`(当前只有本机 harness 实现)就按今天的样子原样放行,
-      // 不是回归。`r.forceAsk` = Broker 第 4 步判出的裸 sudo/doas。
+      // `requestAskpassPassword`(它是可选的,谁不给见 driver.ts)就原样放行。
+      // `r.forceAsk` = Broker 第 4 步判出的裸 sudo/doas。
       if (toolName === 'Bash' && r.forceAsk && handlers.requestAskpassPassword) {
         const requestAskpass = handlers.requestAskpassPassword
         const bashCommand = typeof toolInput['command'] === 'string' ? toolInput['command'] : ''
@@ -660,7 +660,7 @@ export function createSession(config: SessionConfig, handlers: SessionHandlers, 
             },
             opts.signal
           )
-          // §5.4/§6.5 审计:只记事实(给没给、取没取消),绝不记密码本身。
+          // §6.5 审计:只记事实(给没给、取没取消),绝不记密码本身。
           appendAudit({
             runId,
             tool: 'Bash',

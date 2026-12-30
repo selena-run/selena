@@ -67,8 +67,8 @@ async function preflight() {
   } catch (e) {
     return `ssh 进不去 ${SSH_HOST}:${e instanceof Error ? e.message.split('\n')[0] : String(e)}`
   }
-  const oauth = await vm('test -f "$HOME"/.claude/.oauth-token && echo yes || echo no')
-  if (oauth !== 'yes') return 'VM 内没有 ~/.claude/.oauth-token(那次交互式订阅鉴权没做)—— 发不出真对话'
+  const cred = await vm('test -s "$HOME"/.claude/.credentials.json && echo yes || echo no')
+  if (cred !== 'yes') return 'VM 里没登 Claude(没有 ~/.claude/.credentials.json)—— 发不出真对话'
   if (!existsSync(join(process.cwd(), 'dist/harness-node/selena-harness-node.cjs'))) {
     return '没有 dist/harness-node/selena-harness-node.cjs —— 先跑 `npm run build:harness-node`'
   }

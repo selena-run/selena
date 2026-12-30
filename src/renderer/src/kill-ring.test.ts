@@ -821,7 +821,7 @@ describe('⌥⌫ 剪掉前面一个词', () => {
     expect(ringSnapshot().entries.length).toBe(0)
   })
 
-  // ★ HANDOFF #2:killText 那次调用漏传了 where:'start',往前连剪两次会追加成
+  // ★ killText 那次调用漏传了 where:'start',往前连剪两次会追加成
   //   "worldhello" 而不是 "helloworld" —— 顺序反了。这条改之前应该直接红。
   it('★ 连按两次追加到同一条,顺序不反 —— ⌃Y 粘出来是原文顺序,不是 "worldhello"', async () => {
     const el = ta('hello world', 11)

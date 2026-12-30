@@ -67,7 +67,7 @@ writeFileSync(join(dir, 'doc.md'), md)
 
 /**
  * 图片那块面板的靶子(2026-09-10 用户:「当前对于图片,double tap 并没有效果」)。
- * 640×48 的真 PNG —— 借 phone-image-probe.mjs 里那张(每 64px 一条竖纹)。**必须比可视区宽**:
+ * 640×48 的真 PNG —— 每 64px 一条竖纹。**必须比可视区宽**:
  * `max-width:100%` 会把它压到可视区宽,于是"放大之后横向真的溢出"这件事才成立。
  */
 const WIDE_PNG = Buffer.from(

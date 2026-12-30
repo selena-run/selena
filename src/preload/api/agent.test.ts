@@ -67,6 +67,13 @@ describe('coerceTabCreatedStub', () => {
     expect(coerceTabCreatedStub({ id: 't1', projectId: 'p', sessionId: 7 })).toEqual({ id: 't1', projectId: 'p' })
   })
 
+  it('past 同上:形状对就收(只留这两样),不对丢这个字段', () => {
+    const base = { id: 't1', projectId: 'p' }
+    expect(coerceTabCreatedStub({ ...base, past: { sessionId: 's', items: 4, x: 1 } })).toEqual({ ...base, past: { sessionId: 's', items: 4 } })
+    for (const past of [{ sessionId: '', items: 4 }, { sessionId: 's', items: 1.5 }, { sessionId: 's' }, 's', null])
+      expect(coerceTabCreatedStub({ ...base, past })).toEqual(base)
+  })
+
   it('title 同上:带着就收,形状不对丢这个字段', () => {
     expect(coerceTabCreatedStub({ id: 't1', projectId: 'p', title: '查日志' })).toEqual({ id: 't1', projectId: 'p', title: '查日志' })
     expect(coerceTabCreatedStub({ id: 't1', projectId: 'p', title: 0 })).toEqual({ id: 't1', projectId: 'p' })

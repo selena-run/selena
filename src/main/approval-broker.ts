@@ -267,7 +267,7 @@ export function createApprovalBroker(cfg: BrokerConfig, deps: BrokerDeps): Appro
     }
 
     // 5. 「额外放行」= 永久版的「始终允许」。刻意在红线之后、跳过 forceAsk:放行 `Bash` 不等于开
-    //    `sudo` / `rm -rf /` —— 那扇门不给配置自由(MODEL-CONFIG-BACKLOG §5 C5)。
+    //    `sudo` / `rm -rf /` —— 那扇门不给配置自由。
     if (!forceAsk && integClass !== 'write' && allowListCovers(tool, perms.allow, bashCommand)) {
       audit({ tool, danger: 'normal', decision: 'allow-list', title: '「额外放行」名单直接放行' })
       return allow(input, 'allow-list', false)

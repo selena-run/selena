@@ -64,17 +64,7 @@ playwright-report/
 # throwaway scratch file used while testing
 /a
 
-# 比稿页用的字体:上游 release 的原样产物,随时能重新下载,不进仓库。
-design-mockups/fonts/*.woff2
-design-mockups/fonts/OFL-*.txt
 .fontwork/
-
-# 4K 壁纸:脚本按 CSS 渐变算出来的产物,不进仓库。
-design-mockups/wallpapers/*.png
-
-# 比稿页的参考图只留在本地。
-design-mockups/assets/*.jpg
-design-mockups/assets/*.png
 
 # python 字节码(e2e/tools 里那两个 SVG 生成器一被 import/py_compile 就会留下)
 __pycache__/

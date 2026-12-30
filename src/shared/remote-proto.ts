@@ -9,10 +9,7 @@
 // ── 它要解决的问题 ──────────────────────────────────────────────────────────
 // 在这份表之前,整条远程通道上**回包是 `unknown`**:`ask(op, arg): Promise<unknown>`。
 // 于是每个调用点各自写一遍 `as Opened`、`as Summary[]`,而主进程那头的真实返回类型
-// (`OpenedChat` 在 main/phone-chat.ts、`listHistory` 的行是个匿名内联类型)**压根不在
-// 共享层**。结果就是仓里已经发生的那件事:`src/mobile/src/chat-view.ts` 里的 `Summary`
-// `Opened` `Hist` 三个 interface 是三份手抄件 —— 而这个文件自己的注释里已经为同一类问题
-// 写过三遍「键名由这一个类型说了算,两边都引它」。
+// **压根不在共享层**,客户端只能照着手抄一份 —— 键名必须由一个类型说了算,两边都引它。
 //
 // ── 为什么现在非做不可 ──────────────────────────────────────────────────────
 // Swift 要 `Codable`,而 `Codable` 要确定的形状。手抄件在 TypeScript 里只是"改了一边
@@ -38,21 +35,16 @@ import type {
   PhoneProjectsReply,
   PreviewGrantReply,
   RemoteOp,
-  RemotePushSubscription,
   RunsBusyReply
 } from './remote'
 import type { EffortChoice } from './store'
-import type { ClockEntry, OrgTask, RecurrenceUnit, TasksSnapshot } from './tasks'
+import type { OrgTask, RecurrenceUnit, TasksSnapshot } from './tasks'
 
 // ── 原来散在别处、现在归位的几份线上形状 ──────────────────────────────────────
-// 下面三个此前住在 `src/main/phone-chat.ts`(主进程私有)或者被手机端照着抄了一份。
-// 它们是**线格式**,线格式属于共享层 —— 那条规矩这个仓已经写过三遍了。
+// 它们是**线格式**,线格式属于共享层,别放回主进程私有的文件里。
 
 /**
- * `chat.open` / `chat.open-session` 的回包 —— 一段对话的冷底稿 + 当前状态。
- *
- * (原 `main/phone-chat.ts` 的 `OpenedChat`,2026-10-09 搬到共享层。搬的理由:手机端
- * `chat-view.ts` 为同一份形状另写了一个叫 `Opened` 的 interface,而 Swift 还要第三份。)
+ * `chat.open` 的回包 —— 一段对话的冷底稿 + 当前状态。
  */
 export interface OpenedChat {
   id: string
@@ -71,11 +63,11 @@ export interface OpenedChat {
    */
   suggestion?: string
   /**
-   * 此刻的档位。**历史那一段(只读)不给** —— 那儿改不了,所以是可选的。
+   * 此刻的档位。可选只是为了老电脑(缺席 = 不画那几颗键)。
    * 读的是渲染层 `tabs[]` 里那一条,不是活会话(见 `ChatOptions` 的头注)。
    */
   options?: ChatOptions
-  /** 下一句由哪个引擎跑、它有哪几个编辑模式。历史那一段不给;缺席也可能是老电脑 —— 按 Claude、四档全有画。 */
+  /** 下一句由哪个引擎跑、它有哪几个编辑模式。缺席 = 老电脑 —— 按 Claude、四档全有画。 */
   engine?: ChatEngine
   /** 这一页从冷底稿的第几条起 —— 往前翻的游标。`0` = 前面没有了。 */
   cursor: number
@@ -147,22 +139,29 @@ export interface EarlierChat {
 }
 
 /**
- * `chat.history` 回包里的一行 —— 一段**历史会话**(`~/.claude/projects` 里的 JSONL),
- * 和 `chat.list` 给的"电脑上开着的标签页"是两回事。
- *
- * (原来是 `listHistory` 签名上的一个匿名内联类型 + 手机端一个叫 `Hist` 的手抄件。)
+ * 一段**历史会话**(CLI 的会话记录)—— 和 `chat.list` 给的「电脑上开着的标签页」是两回事:
+ * 这里的 `id` 是 sessionId,要先 `chat.resume-session` 换成标签页的 id 才能打开、发言。
  */
 export interface ChatHistoryEntry {
   id: string
   title: string
-  /** 哪个项目的 —— 筛是在电脑那头做的,这个字段只用来在界面上标出来。 */
   projectId: string
   projectName: string
   /** 最后动过的时间(epoch ms)。 */
   at: number
 }
 
-/** `chat.new` 的回包 —— 刚开出来那一段。 */
+/** `chat.history` 的回包。 */
+export interface ChatHistoryReply {
+  /** 新的在前。 */
+  sessions: ChatHistoryEntry[]
+  /** 还有更早的没给(把 `limit` 加大再要一次)。 */
+  more: boolean
+  /** 这次没读到的项目(名字)。缺席 = 都读到了。手机必须说出来,不然"少了几段"没人看得出。 */
+  unreachable?: string[]
+}
+
+/** `chat.new` / `chat.resume-session` 的回包 —— 刚开出来(或者接上)的那一段。 */
 export interface NewChatReply {
   id: string
   projectId: string
@@ -194,16 +193,6 @@ export interface PromptAnswerReply {
  */
 export interface PromptLiveReply {
   ids: string[]
-}
-
-/** `chat.default-model` / 其它只回一个 id 的 op。 */
-export interface IdReply {
-  id: string
-}
-
-/** `push.key` 的回包。`null`(整个回包)= **这台电脑上开不了推送**,不是"你还没允许"。 */
-export interface PushKeyReply {
-  publicKey: string
 }
 
 /**
@@ -322,7 +311,7 @@ export interface TaskTagArg {
 export interface ChatHistoryArg {
   /** 要几条。服务端夹在 [10, 300];缺席 = 30。 */
   limit?: number
-  /** 只翻这个项目的。缺席/认不出 = 全部(那只是没筛,不是错误)。 */
+  /** 只翻这个项目的。缺席/认不出 = 全部。 */
   projectId?: string
 }
 
@@ -342,8 +331,6 @@ export interface ChatEarlierArg {
    * (见 `OpenedChat.isLogCursor` 的完整说明)。
    */
   isLogCursor?: boolean
-  /** 这是历史会话那条路(id 是 sessionId,日志在 CLI 的 JSONL 里)。 */
-  history?: boolean
 }
 
 export interface ChatSendArg {
@@ -490,9 +477,6 @@ export interface RemoteOpShapes {
   'tasks.accept-auto-tag': { arg: TaskTagArg; result: OrgTask }
   'tasks.reject-auto-tag': { arg: TaskTagArg; result: OrgTask }
   'tasks.unreject-auto-tag': { arg: TaskTagArg; result: OrgTask }
-  /** `null` = 这条待办不在了 / 已经在计时。**不是错误**。 */
-  'tasks.clock-in': { arg: IdArg; result: ClockEntry | null }
-  'tasks.clock-out': { arg: IdArg; result: ClockEntry | null }
 
   // ── 对账卡 ──
   /** 最近 3 天里还有没对上的段的那些天。没有 ⇒ 空数组。不调模型。 */
@@ -506,8 +490,10 @@ export interface RemoteOpShapes {
   'chat.projects': { arg: null; result: PhoneProjectsReply }
   'harness.list': { arg: null; result: HarnessBrief[] }
   'chat.list': { arg: null; result: ChatSummary[] }
-  'chat.history': { arg: ChatHistoryArg; result: ChatHistoryEntry[] }
-  'chat.open-session': { arg: IdArg; result: OpenedChat }
+  /** 历史会话的列表。 */
+  'chat.history': { arg: ChatHistoryArg; result: ChatHistoryReply }
+  /** 把一段历史会话接成标签页(`id` = sessionId),回标签页的 id。 */
+  'chat.resume-session': { arg: IdArg; result: NewChatReply }
   'chat.new': { arg: ChatNewArg; result: NewChatReply }
   'chat.open': { arg: IdArg; result: OpenedChat }
   'chat.earlier': { arg: ChatEarlierArg; result: EarlierChat }
@@ -519,8 +505,6 @@ export interface RemoteOpShapes {
    * (那几行是 Claude 的模型,对话是别的引擎就只给「默认」)。
    */
   'chat.models': { arg: ChatModelsArg; result: ModelChoice[] | null }
-  /** `id: ''` = 没配(订阅账号留空跟随 CLI 内置默认时的常态)。 */
-  'chat.default-model': { arg: null; result: IdReply }
   'chat.set-options': { arg: ChatSetOptionsArg; result: OkReply }
   'runs.busy': { arg: null; result: RunsBusyReply }
   /** `null` = 窗口没起来过,问不出这个数。**沿用上一次的,别清空**。 */
@@ -553,14 +537,6 @@ export interface RemoteOpShapes {
   'butler.send-reply': { arg: ButlerSendReplyArg; result: SendReplyResult }
   'butler.discard-reply': { arg: IdArg; result: OkResult }
 
-  // ── 通知 ──
-  /** `id` 这里是 **eventKey**(沿用 `argId` 的字段名)。 */
-  'notify.ack': { arg: IdArg; result: OkReply }
-  /** `null` = 这台电脑上开不了推送(safeStorage 不可用)。**别画成"你还没允许"**。 */
-  'push.key': { arg: null; result: PushKeyReply | null }
-  'push.subscribe': { arg: RemotePushSubscription; result: OkReply }
-  'push.unsubscribe': { arg: null; result: OkReply }
-
   // ── 语音 ──
   /** `null` = 设置里 `mobileDirect` 关着 / 没配凭据 ⇒ 安静退回「录音传电脑」那条老路。 */
   'stt.creds': { arg: null; result: SttCredsReply | null }
@@ -589,7 +565,7 @@ type ExtraInShapes = Exclude<keyof RemoteOpShapes, RemoteOp>
  * ⚠️ **别写成 `const x: Missing[] = []`。** 那个版本在这儿活过一次,而它是**空的**:
  *    空数组是任何数组类型的合法值,所以漏登记一条 op 它照样编得过 —— 一道一个字都不说的
  *    护栏,比没有护栏更坏(它让人以为这件事已经有人管了)。写这一版的时候真删了一行
- *    `notify.ack` 验过:旧写法 tsc 一声不吭。
+ *    `stt.creds` 验过:旧写法 tsc 一声不吭。
  *
  * 现在的写法:条件类型求值出来要么是 `true`(没缺)、要么是一个**元组**(缺了) ——
  * 而 `= true` 对元组不可赋值,于是当场报红,错误信息里还原样印着缺的是哪几条。

@@ -42,32 +42,13 @@ interface Secrets {
   pepper?: string
   /** deviceId → HMAC-SHA256(pepper, token) 的 hex。 */
   tokens?: Record<string, string>
-  /**
-   * base64(secretBox.encryptString(JSON 的 {publicKey, privateKey}))—— 推送用的 VAPID 密钥对。
-   *
-   * ⚠️ **一旦生成就不该再变。** 公钥是订阅的一部分:换了它,已有的订阅全部失效,而失效的方式
-   * 是苹果**静默**用 401 拒掉(手机上不会有任何提示,只是从此再也收不到推送)。这和 pepper
-   * 正好相反 —— pepper 轮换是一种安全动作(让旧令牌作废),而这个轮换是一次事故。
-   * 所以这里没有、也别加「轮换 VAPID」那种入口。
-   */
-  vapid?: string
-  /**
-   * deviceId → base64(secretBox.encryptString(JSON 的 PushSubscription))。
-   *
-   * **按 deviceId 挂**,于是吊销一台手机就连带删掉它的订阅(见 revokeDevice)—— 不然
-   * "这台手机已经不被认了,但还在收推送"就成立了,而那正是吊销要防的事。
-   *
-   * 加密存的理由:里面那个 `auth` 是 16 字节的共享 secret,拿到它 + endpoint 就能给他手机
-   * 推任意通知。它比"配对过一台叫 iPhone 的设备"敏感得多,属于 secrets 那一侧。
-   */
-  pushSubs?: Record<string, string>
 }
 
 const configPath = (): string => join(app.getPath('userData'), 'remote-config.json')
 // path/available/read/write/decrypt(单值) 这一层下沉到了 `secret-store.ts`(P2-5);这里只留
-// `Secrets`(pepper/tokens/vapid/pushSubs)这个具体形状。
+// `Secrets`(pepper/tokens)这个具体形状。
 const secrets = createSecretStore<Secrets>('remote-secrets.json')
-/** 证书目录。CA 在这儿,设置页的「在访达中显示」也指这儿。 */
+/** 证书目录。CA 在这儿。 */
 export const certDir = (): string => join(app.getPath('userData'), 'remote-tls')
 
 function coerce(raw: unknown): Persisted {
@@ -121,10 +102,6 @@ export function listDevices(): RemoteDevice[] {
   return load().devices
 }
 
-export function getDevice(id: string): RemoteDevice | null {
-  return load().devices.find((d) => d.id === id) ?? null
-}
-
 export function addDevice(device: RemoteDevice, tokenHash: string): boolean {
   const cur = load()
   if (cur.devices.length >= MAX_DEVICES) return false
@@ -167,9 +144,6 @@ export function revokeDevice(id: unknown): boolean {
   if (i < 0) return false
   const sec = readSecrets()
   if (sec.tokens) delete sec.tokens[cur.devices[i]!.id]
-  // 推送订阅也一起删 —— 不删的话「这台手机已经不被认了,但还在收推送」就成立,
-  // 而那正是吊销要防的事(订阅是独立于令牌的一条通路,苹果不认我们的吊销)。
-  if (sec.pushSubs) delete sec.pushSubs[cur.devices[i]!.id]
   writeSecrets(sec)
   cur.devices.splice(i, 1)
   persist()
@@ -184,9 +158,6 @@ export function revokeAllDevices(): void {
   const cur = load()
   cur.devices = []
   persist()
-  // ⚠️ `writeSecrets({})` 把 **VAPID 密钥也一起清掉**了 —— 这是刻意的:「全部吊销」的语义就是
-  //    "这台电脑和所有手机的关系归零"。下次开推送会生成新的一对,而旧订阅本来也随设备一起没了。
-  //    (单台吊销走 revokeDevice,那条只删那台的订阅、不动 VAPID。)
   writeSecrets({})
 }
 
@@ -222,85 +193,4 @@ export function getPepper(mint: () => Buffer): Buffer | null {
   sec.pepper = secretBox.encryptString(pepper.toString('hex')).toString('base64')
   if (!writeSecrets(sec)) return null
   return pepper
-}
-
-// ── 推送(VAPID 密钥 + 每台设备的订阅)──────────────────────────────────────
-
-/**
- * VAPID 密钥对。第一次用时生成并加密落盘,之后**永远**返回同一对(见 `Secrets.vapid` 上的
- * 那条 ⚠️)。密钥盒不可用时返回 null —— 调用方据此不给推送,而不是退回明文存私钥。
- *
- * ⚠️ 解不开的时候(换了机器 / 密钥文件变了)**刻意不重新生成**,而是返回 null。这和 pepper
- *    那条相反,值得说清为什么:pepper 解不开时旧令牌本来也验不过了,重新生成没有损失;
- *    而 VAPID 解不开时,手机上那些订阅**还是活的**、只是我们再也签不出它们认的 JWT ——
- *    这时候悄悄换一对新的,结果是"推送看起来配好了,但一条都到不了",而且没有任何报错。
- *    宁可返回 null 让调用方说一句"推送坏了,重新开一次通知"。
- */
-export function getVapidKeys(mint: () => { publicKey: string; privateKey: string }): { publicKey: string; privateKey: string } | null {
-  if (!secureAvailable()) return null
-  const sec = readSecrets()
-  if (sec.vapid) {
-    const dec = secrets.decrypt(sec.vapid)
-    if (dec !== null) {
-      try {
-        const o = JSON.parse(dec) as { publicKey?: unknown; privateKey?: unknown }
-        if (typeof o.publicKey === 'string' && typeof o.privateKey === 'string') return { publicKey: o.publicKey, privateKey: o.privateKey }
-      } catch {
-        /* 落到下面那句 null —— 见上面那条 ⚠️,这里绝不能重新生成 */
-      }
-    }
-    return null
-  }
-  const keys = mint()
-  sec.vapid = secretBox.encryptString(JSON.stringify(keys)).toString('base64')
-  if (!writeSecrets(sec)) return null
-  return keys
-}
-
-/** 记下一台设备的推送订阅(同一台再订就覆盖 —— 系统换 token 之后 endpoint 会变)。 */
-export function setPushSubscription(deviceId: string, sub: unknown): boolean {
-  if (!secureAvailable()) return false
-  // 只认真有这台设备的 —— 未知 deviceId 写进来就是一条永远不会被清掉的孤儿订阅
-  // (吊销时按 deviceId 删,而它对不上任何设备)。
-  if (!getDevice(deviceId)) return false
-  const sec = readSecrets()
-  sec.pushSubs = { ...(sec.pushSubs ?? {}), [deviceId]: secretBox.encryptString(JSON.stringify(sub)).toString('base64') }
-  return writeSecrets(sec)
-}
-
-export function removePushSubscription(deviceId: string): void {
-  const sec = readSecrets()
-  if (!sec.pushSubs?.[deviceId]) return
-  delete sec.pushSubs[deviceId]
-  writeSecrets(sec)
-}
-
-/**
- * 谁在等推送。回的是 `[deviceId, subscription]` 的列表 —— **带上 deviceId**,因为发失败
- * (404/410 = 订阅死了)时要按它把这一条删掉。
- *
- * 解不开的那几条**跳过、不报错**:它们多半是换机器之后留下的,而这个函数在发推送的路径上,
- * 不该因为一条坏记录就一台都推不出去。
- */
-export function listPushSubscriptions(): Array<{ deviceId: string; sub: { endpoint: string; keys: { p256dh: string; auth: string } } }> {
-  if (!secureAvailable()) return []
-  const out: Array<{ deviceId: string; sub: { endpoint: string; keys: { p256dh: string; auth: string } } }> = []
-  for (const [deviceId, enc] of Object.entries(readSecrets().pushSubs ?? {})) {
-    const dec = secrets.decrypt(enc)
-    if (dec === null) continue
-    try {
-      const o = JSON.parse(dec) as { endpoint?: unknown; keys?: { p256dh?: unknown; auth?: unknown } }
-      if (typeof o.endpoint === 'string' && typeof o.keys?.p256dh === 'string' && typeof o.keys?.auth === 'string') {
-        out.push({ deviceId, sub: { endpoint: o.endpoint, keys: { p256dh: o.keys.p256dh, auth: o.keys.auth } } })
-      }
-    } catch {
-      /* 见上面那段:跳过坏的那条,别让它挡住别的设备 */
-    }
-  }
-  return out
-}
-
-/** 测试/重置用。 */
-export function __resetRemoteStoreCache(): void {
-  cache = null
 }

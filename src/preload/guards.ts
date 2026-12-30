@@ -1,6 +1,6 @@
 // Light sanity guards for payloads pushed FROM the main process. The main process is
 // the sole trusted sender on these channels, so these discriminate the payload by its
-// `kind`/shape before handing it to the page — not a security boundary (M1-BACKLOG B6).
+// `kind`/shape before handing it to the page — not a security boundary.
 
 import type { AgentEvent, AgentQuestion, PermissionRequest, SudoAskpassRequest } from '../shared/agent'
 import { AGENT_EVENT_KINDS } from '../shared/agent'

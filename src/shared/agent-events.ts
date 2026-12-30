@@ -66,7 +66,7 @@ export function stampAgentEvent<T>(payload: T, now: number): T {
  * A single friendly, structured event emitted by the agent loop.
  *
  * Every variant carries `runId` so concurrent / interrupted / replayed runs can
- * be attributed correctly on the renderer side (M1-BACKLOG B5). `main` is the
+ * be attributed correctly on the renderer side. `main` is the
  * sole trusted sender.
  */
 export type AgentEvent =

@@ -1,6 +1,6 @@
 // 三样 GFM 规范里没有、但别处常见的行内写法(2026-12-17)。和 md-gfm-extras.ts 一样只给电脑端
 // 三处 md 管线(聊天时间线、秘书 / 方案 tab、md 文件预览);手机端不接 —— emoji 表有一千八百多条,
-// 手机冷启动包有 496kB 的线(mobile/src/boundary.test.ts)。
+// 手机内容层的冷启动包有闸(scripts/ios-content-size.test.mjs)。
 //
 //   ① `H~2~O` 下标、`2^10^` 上标(pandoc / markdown-it-sub/sup 的写法)→ `<sub>` / `<sup>`。
 //   ② `:smile:` emoji 短码(GitHub 那张表,gemoji 包)→ 😄。

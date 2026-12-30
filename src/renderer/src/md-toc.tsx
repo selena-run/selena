@@ -37,7 +37,7 @@ const MAX_DEPTH = 4
  *
  * ⚠️ **没有 id 的标题跳过,不列。** 那是 slug 规则判定"整条都进不了 slug"的标题
  * (纯 emoji、纯标点),它没有落点、点了只能弹一句"没有这个锚点" ——
- * 列一条点不动的目录项是在骗手指(同 mobile/src/md.ts 里 `fixLinks` 摘掉死链的理由)。
+ * 列一条点不动的目录项是在骗手指(同 ios/web/md.ts 里 `fixLinks` 摘掉死链的理由)。
  * 这类标题在真实文档里几乎不存在,而"目录里每一条都点得动"是这块面板的全部价值。
  */
 export function collectHeadings(host: Element): TocItem[] {

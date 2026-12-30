@@ -2,7 +2,7 @@
 // 所以这里守的是"两边都能照着画出来"这件事,而不是某一端的 DOM。
 
 import { describe, expect, it } from 'vitest'
-import { GLYPH_SHAPES, SOURCE_GLYPHS, SOURCE_KINDS, SOURCE_TONES, glyphMarkup, sourceInfo, type GlyphName } from './task-sources'
+import { GLYPH_SHAPES, SOURCE_GLYPHS, SOURCE_KINDS, SOURCE_TONES, sourceInfo } from './task-sources'
 
 const TONES = ['info', 'brand-gold', 'muted']
 
@@ -69,39 +69,18 @@ describe('图标几何', () => {
     }
   })
 
-  it('拼出来的 svg 是闭合的、挂了 currentColor、尺寸和 viewBox 对得上', () => {
-    // ★ viewBox 必须等于渲染尺寸,否则 1px 的描边落不到像素上(见 ui-shared 的 `Svg` 注释)。
-    const svg = glyphMarkup('calendar', 16)
-    expect(svg.startsWith('<svg ')).toBe(true)
-    expect(svg.endsWith('</svg>')).toBe(true)
-    expect(svg).toContain('viewBox="0 0 16 16"')
-    expect(svg).toContain('width="16"')
-    expect(svg).toContain('stroke="currentColor"')
-    // 月历 = 一个圆角框 + 一条横线 + 两根钉
-    expect(svg).toContain('<rect x="1.5"')
-    expect((svg.match(/<path /g) ?? []).length).toBe(2)
-  })
-
   // 电脑端 2026-08-07 之前自己在 task-row.tsx 里画了一份 ↻。搬过来之后,那边引的必须是这一份
-  // —— 这条钉的是"几何还在、形状没被改小",漂移了两块屏就不是同一枚图标了。
+  // —— 这条钉的是"几何还在、形状没被改小"。
   it('↻ 是两截箭头的方环(四条 path,不是一个整圈)', () => {
-    const svg = glyphMarkup('repeat')
-    expect((svg.match(/<path /g) ?? []).length).toBe(4)
+    const shapes = GLYPH_SHAPES.repeat
+    expect(shapes.map((s) => s.el)).toEqual(['path', 'path', 'path', 'path'])
     // 箭头尖那两笔 —— 少了就成了一个没有方向的方框
-    expect(svg).toContain('M11 1.5 13.5 4 11 6.5')
-    expect(svg).toContain('M5 14.5 2.5 12 5 9.5')
+    const d = JSON.stringify(shapes)
+    expect(d).toContain('M11 1.5 13.5 4 11 6.5')
+    expect(d).toContain('M5 14.5 2.5 12 5 9.5')
   })
 
-  it('填充的那种(双星)不描边 —— 描边版在 16px 上会糊成一个点', () => {
-    const svg = glyphMarkup('sparkles')
-    expect((svg.match(/fill="currentColor" stroke="none"/g) ?? []).length).toBe(2)
-  })
-
-  it('每枚都拼得出来,而且没有裸的 undefined(属性名写错时最典型的样子)', () => {
-    for (const name of Object.keys(GLYPH_SHAPES) as GlyphName[]) {
-      const svg = glyphMarkup(name)
-      expect(svg, name).not.toContain('undefined')
-      expect(svg, name).not.toContain('NaN')
-    }
+  it('双星是填充的,不描边 —— 描边版在 16px 上会糊成一个点', () => {
+    expect(GLYPH_SHAPES.sparkles.map((s) => s.el === 'path' && s.solid)).toEqual([true, true])
   })
 })

@@ -1,17 +1,16 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// 火山引擎(豆包)录音文件识别 2.0 —— **协议层**。两端共用:主进程 Node,和手机 PWA。
+// 火山引擎(豆包)录音文件识别 2.0 —— **协议层**。主进程 Node 用;iOS 那份见 ios/Selena/Voice/VolcanoAsr.swift。
 // ─────────────────────────────────────────────────────────────────────────────
 //
 // 这里只有"和服务端怎么说话":一次录音 = 一次 `submit` + 轮询 `query`。
-// **传输**由调用方注入(`AucTransport`),因为两端要解的问题完全不同:
+// **传输**由调用方注入(`AucTransport`),因为这一层不该知道出口怎么选:
 //   · 主进程 —— 有些 VPN 会间歇性黑洞掉去 openspeech 的路由,所以要绑物理网卡换出口、
 //     要把连接超时和整体超时拆开。见 `src/main/stt.ts`。
-//   · 手机浏览器 —— 网络本来就干净,一个 `fetch` + `AbortController` 就够;但它没有 Buffer、
-//     也不能自己选出口。见 `src/mobile/src/asr.ts`。
+//   · 单测 —— 注入一个假传输,不碰网络。
 //
 // **为什么要抽出来**:这条链路上每一个常数都是踩坑换来的(`X-Api-Sequence: -1`、submit 与
 // query 共用同一个 request-id 当任务 id、业务码在响应头里、热词是 JSON-in-string)。这种知识
-// 只能有一份 —— 两端各抄一遍,迟早出现"手机上识别得出、电脑上识别不出"而没人说得清哪个对。
+// 只能有一份 —— 改这里的常数要连 Swift 那份一起改,不然迟早出现"手机上识别得出、电脑上识别不出"而没人说得清哪个对。
 //
 // 音频**内联**在请求体里(base64 的 WAV),不走官方示例那个 `audio.url` —— 那要求一个公网可
 // 访问的地址,而用户说的话不该先传上公网再识别。实测 `audio.data` 可用。
@@ -19,7 +18,6 @@
 import { buildAucRequest } from './stt-config'
 
 export const AUC_HOST = 'openspeech.bytedance.com'
-export const AUC_ORIGIN = `https://${AUC_HOST}`
 export const AUC_SUBMIT_PATH = '/api/v3/auc/bigmodel/submit'
 export const AUC_QUERY_PATH = '/api/v3/auc/bigmodel/query'
 

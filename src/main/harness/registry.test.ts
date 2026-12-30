@@ -229,7 +229,7 @@ describe('removeRemoteTree', () => {
 
 // ── remoteRpc 的 ifLive ────────────────────────────────────────────────────────────
 //
-// 背景(2026-08-26 用户实测「PWA 里看不到历史会话,显示超时」):没有 ifLive 时,任何一次
+// 背景(2026-08-26 用户实测「手机上看不到历史会话,显示超时」):没有 ifLive 时,任何一次
 // **枚举**(手机列对话、episodic 后台扫)都会隔着 `ensureColimaNode` 去把睡着的引擎叫起来,
 // 而那趟 ssh + pollHealth 是 ~12 秒 × 每个远程项目。ifLive 的意思是「没有活连接就当即算读不到」。
 describe('remoteRpc · ifLive', () => {

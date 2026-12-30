@@ -19,15 +19,6 @@ export interface RemoteApi {
   /** 吊销一台:删记录 + 立刻掐断它在线的连接。 */
   revoke: (id: string) => Promise<RemoteStatus>
   revokeAll: () => Promise<RemoteStatus>
-  /** 在访达里指出 CA 证书 —— AirDrop 给手机是装它最省事的一条路。 */
-  revealCa: () => Promise<boolean>
   /** 没配过地址时的默认建议(优先 ZeroTier 那个)。 */
   suggestAddress: () => Promise<string>
-  /**
-   * 往所有开了通知的手机推一条测试通知,回**一句人话**(直接显示,别在渲染层再解释一遍)。
-   *
-   * 为什么是产品功能而不是脚手架:换手机、重装 app、iOS 升级之后"推送还通不通"只有真推
-   * 一条才知道 —— 在那之前唯一的验证方式是等她下次真卡住,而那时候发现不通就太晚了。
-   */
-  pushTest: () => Promise<string>
 }

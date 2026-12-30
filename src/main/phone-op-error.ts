@@ -13,7 +13,7 @@
 // ⚠️ 这个文件**不许 import 任何东西**:phone-server 刻意不引 electron/fs-ipc(见它文件头),
 //    这里是它和 phone-ops 之间唯一共享的一小块。
 
-/** 写给人看、可以原样发回手机的拒绝。只在 `phone-ops.ts` 里用。 */
+/** 写给人看、可以原样发回手机的拒绝。只在 `phone-ops.ts` 和它背后的 `phone-chat.ts` 里用。 */
 export class OpRefusal extends Error {
   override readonly name = 'OpRefusal'
 }

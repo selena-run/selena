@@ -8,7 +8,6 @@ import { resolveChatLink, resolveDocLink } from './md-links'
 
 describe('resolveDocLink —— 文档内的相对链接', () => {
   it('★ 用户报的那条:根下的 md 指向子目录里的稿子', () => {
-    // CHAT-UX-BACKLOG.md:458 → [design-mockups/butler-tasks.html](design-mockups/butler-tasks.html)
     expect(resolveDocLink('', 'design-mockups/butler-tasks.html')).toBe('design-mockups/butler-tasks.html')
   })
 
@@ -83,7 +82,7 @@ const ROOT = '/Users/zhangsan/workspace/selena'
 
 describe('resolveChatLink —— 会话正文里的链接', () => {
   it('相对链接和文档里一个样(先走 resolveDocLink)', () => {
-    expect(resolveChatLink(ROOT, '', 'CHAT-UX-BACKLOG.md')).toBe('CHAT-UX-BACKLOG.md')
+    expect(resolveChatLink(ROOT, '', 'CHAT-UX-NOTES.md')).toBe('CHAT-UX-NOTES.md')
     expect(resolveChatLink(ROOT, '', 'src/renderer/src/App.tsx#L100')).toBe('src/renderer/src/App.tsx')
   })
 

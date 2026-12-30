@@ -713,7 +713,7 @@ describe('clockOut:回填结束时间', () => {
   })
 })
 
-// docs/task-mcp-tools-proposal.md 的验收场景 1(合并重复待办):新建了一条重复待办、上面已经
+// 场景 1(合并重复待办):新建了一条重复待办、上面已经
 // 计了 47 分钟 → 先把工时挪到原始待办,再把重复待办删掉(现在的删除是软删除,见上面那组)。
 describe('reassignClockEntries:把历史工时挪到另一条待办', () => {
   function wipeClocks(): void {
@@ -790,7 +790,7 @@ describe('reassignClockEntries:把历史工时挪到另一条待办', () => {
   })
 })
 
-// docs/task-mcp-tools-proposal.md 的验收场景 2(补记历史工时):用户说"昨天下午 2 点到 3 点半
+// 场景 2(补记历史工时):用户说"昨天下午 2 点到 3 点半
 // 一直在做 X",且此刻没有任何计时在进行 → 直接补一段闭区间,不用先 clockIn 再回填凑近似值。
 describe('addTimeEntry:补记一段已结束的历史工时', () => {
   function wipeClocks(): void {

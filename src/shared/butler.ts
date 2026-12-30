@@ -393,7 +393,7 @@ export interface AttentionItem {
   at: string
   /** meeting|task —— 对应待办 id(✓完成 / →明天 / ⏱计时 都要它)。 */
   taskId?: string
-  // ── 下面这几个是**旧字段**:旧版 iOS / PWA 按字段(不按 kind)画按钮 —— 有 `url` 就「加入」、
+  // ── 下面这几个是**旧字段**:旧版 iOS 按字段(不按 kind)画按钮 —— 有 `url` 就「加入」、
   //    有 `chatId` 就「她来回」…… 所以外部来源在 `actions` 之外**照旧填**它们;新客户端只看 `actions`。
   /** 会议链接 / 外部来源条目要打开的地址。 */
   url?: string
@@ -751,7 +751,7 @@ export interface ButlerPermissions extends PermissionRules {
    * 这层只会挡下几条注定后悔的命令,不会向你提问,所以建议一直开着。
    *
    * 主对话侧的红线**没有**这个开关(写进 allow 名单也拦得住)——秘书这边给开关是因为
-   * 全权档是"交给她别管",需要一个逃生阀。两边不同是刻意的,见 MODEL-CONFIG-BACKLOG §1。
+   * 全权档是"交给她别管",需要一个逃生阀。两边不同是刻意的。
    */
   redlines: boolean
 }

@@ -97,8 +97,3 @@ export function isCsvPath(path: string): boolean {
 export function hasSource(kind: FileKind): boolean {
   return kind === 'text' || kind === 'markdown' || kind === 'html' || kind === 'svg'
 }
-
-/** 有没有「渲染出来的样子」可看(决定「预览」页签在不在)。 */
-export function hasPreview(kind: FileKind): boolean {
-  return kind !== 'text'
-}

@@ -41,7 +41,7 @@
 //   · 其余无 model-config:model 缺省就交给 SDK(账户默认模型,spike 已证明可跑);setModel 收到空值时
 //     跳过(SDK 没有"改回不指定"的活口)。settingSources 恒为 []、strictMcpConfig 恒 true(Selena
 //     owns policy,与 spike 一致)。
-//   · 认证:靠进程 env `CLAUDE_CODE_OAUTH_TOKEN`(entry/main 启动时注入),不注入 ANTHROPIC_API_KEY。
+//   · 认证:CLI 自己读 VM 里 `~/.claude/.credentials.json`(人在那台机器上登录的),不注入 ANTHROPIC_API_KEY。
 
 import { randomBytes } from 'node:crypto'
 import { chmodSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
@@ -462,10 +462,10 @@ export function createHeadlessSession(config: SessionConfig, handlers: SessionHa
               },
               opts.signal
             )
-          // ⚠️ 这里**没有** appendAudit 那一步(agent.ts:829 有):`main/audit.ts` 落盘在
+          // ⚠️ 这里**没有** appendAudit 那一步(agent.ts 有):`main/audit.ts` 落盘在
           // `app.getPath('userData')`,这段代码跑在零 electron 的 VM 里够不着。remote-client.ts
           // 今天对远程会话的 permission-request 也是同一个口径(不落 audit.jsonl)——这不是
-          // 这次改动新开的缺口,是远程 harness 既有的、尚未补齐的那一半(见该文件头注释②)。
+          // 这次改动新开的缺口,是远程 harness 既有的、尚未补齐的那一半。
         })
         return { behavior: 'allow', updatedInput: { ...toolInput, command: session.command } }
       }
@@ -543,8 +543,8 @@ export function createHeadlessSession(config: SessionConfig, handlers: SessionHa
     // Ultracode = xhigh effort + 常驻工作流编排;非 ultracode 不带 flag。
     settings: currentUltra ? { ultracode: true, enableWorkflows: true } : {},
     // 隔离:Selena owns 权限策略,恒 settingSources:[](不吃磁盘 settings/MCP,项目无法注入绕过管道的
-    // allow 规则)、strictMcpConfig:true。与 spike 一致。VM 不注入 ANTHROPIC_API_KEY —— 复用进程 env 里的
-    // CLAUDE_CODE_OAUTH_TOKEN(entry/main 启动时已设)。
+    // allow 规则)、strictMcpConfig:true。与 spike 一致。VM 不注入 ANTHROPIC_API_KEY —— 用 CLI 自己的
+    // 登录(`~/.claude/.credentials.json`)。
     settingSources: [],
     strictMcpConfig: true,
     // 下面 `mcpServers` 里 wire 过来的用户 server 带着解密后的密钥:走 stdin 的 initialize 请求,
@@ -562,9 +562,8 @@ export function createHeadlessSession(config: SessionConfig, handlers: SessionHa
     // 的 buildSdkEnv,那边有整段说明;这里是同一条策略的第二个执行点,别让两边分叉)。
     //
     // ⚠️⚠️ **`...process.env` 这一句删不得。** SDK 的 `env` 是**替换**语义(不是叠加),而这个
-    //      节点进程的 env 里装着 VM 里唯一的认证来源 `CLAUDE_CODE_OAUTH_TOKEN`(由
-    //      colima-node.ts 的 buildRemoteNodeCommand export)和那段补出来的 `PATH`
-    //      (非交互 ssh 不 source rc)。少了它,症状是**整台引擎认证全崩**、而且只在"用户把滑杆
+    //      节点进程的 env 里装着 `HOME`(CLI 靠它找 `~/.claude` 的登录)和 buildRemoteNodeCommand
+    //      补出来的 `PATH`(非交互 ssh 不 source rc)。少了它,症状是**整台引擎认证全崩**、而且只在"用户把滑杆
     //      从 0 拖到某个值"之后才出现 —— 最难归因的那一类。
     //
     // 0(= 不表态)且没有网关账号时**整个 `env` 键都不出现**,而不是传一份「等价的
@@ -593,7 +592,7 @@ export function createHeadlessSession(config: SessionConfig, handlers: SessionHa
               delete env['ANTHROPIC_API_KEY']
             } else {
               // 没账号信息,或账号信息不全(比如令牌解不出来)—— 三个键都删,回落 VM 自己的
-              // 订阅登录态(`CLAUDE_CODE_OAUTH_TOKEN`,不在这三个键里,不受这段影响)。
+              // 订阅登录态(在文件里,不受这段影响)。
               // 同 buildSdkEnv 那条注释:不能只删 API_KEY,三个都要删。
               delete env['ANTHROPIC_BASE_URL']
               delete env['ANTHROPIC_AUTH_TOKEN']
@@ -703,7 +702,7 @@ export function createHeadlessSession(config: SessionConfig, handlers: SessionHa
       for await (const message of q) {
         if (message.type === 'system' && message.subtype === 'init') {
           sessionId = message.session_id
-          // 一段会话只发一次:认证走的哪条路在排错里是第一个要问的事(应为 CLAUDE_CODE_OAUTH_TOKEN)。
+          // 一段会话只发一次:认证走的哪条路在排错里是第一个要问的事。
           console.log(`[harness-node] 会话已建立,认证来源 = ${message.apiKeySource}`)
           // `/` 菜单第二行要的那份描述 —— 和 agent.ts 里那一句是**同一件事**,两条驱动
           // 缺一边的后果是"远程引擎的菜单只有名字没有说明",而菜单照弹、命令照发,看不出来。

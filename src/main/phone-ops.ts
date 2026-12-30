@@ -113,6 +113,7 @@ const AUDITED: Partial<Record<RemoteOp, string>> = {
   'chat.send': '手机上发了一句给主对话',
   'chat.interrupt': '手机上中断了一轮',
   'chat.new': '手机上新开了一段对话',
+  'chat.resume-session': '手机上接回了一段历史会话',
   'chat.close': '手机上关掉了一段对话',
   // 改档位要留痕:「编辑模式」这一档决定她动手前问不问你 —— 事后回答"是谁把它调到放手做的"
   // 是这条审计存在的全部意义(和"改了什么"一样重要的是"从哪台设备改的")。
@@ -125,11 +126,6 @@ const AUDITED: Partial<Record<RemoteOp, string>> = {
   'butler.send-reply': '手机上把一条回复草稿发出去了',
   // 机密出门了 —— 这一条比上面几条都更该留痕(见 shared/remote.ts 里 'stt.creds' 的注释)。
   'stt.creds': '手机取走了语音识别凭据',
-  // 开/关推送要留痕:它建立(或撤掉)的是一条**绕过这条 WS 的通路** —— 之后这台电脑能在
-  // 你没开着 app 的时候让你手机响。事后回答"是哪台设备开的、什么时候"正是审计该管的。
-  // `push.key` 不记:取一把公钥是纯读,而且手机每次冷启动都会问一次(那是噪音)。
-  'push.subscribe': '手机上开了推送通知',
-  'push.unsubscribe': '手机上关了推送通知'
 }
 
 export async function runRemoteOp(op: RemoteOp, arg: unknown, deviceId = ''): Promise<unknown> {
@@ -369,18 +365,6 @@ async function dispatch(op: RemoteOp, arg: unknown, deviceId: string): Promise<u
       return t
     }
 
-    case 'tasks.clock-in': {
-      const id = argId(arg)
-      if (!id) throw new OpRefusal(NO_ID)
-      const entry = (await import('./tasks')).clockIn(id)
-      // 找不到仍回 null(原来的形状,手机那头认它);回收站里的要说出来,不然点了 ⏱ 没反应、也不知道为什么。
-      if (!entry && (await import('./tasks')).trashedTask(id)) throw new OpRefusal(IN_TRASH)
-      return entry
-    }
-
-    case 'tasks.clock-out':
-      return (await import('./tasks')).clockOut(argId(arg) ?? '')
-
     // ── 对账卡 ──────────────────────────────────────────────────────────────
     // 三条都是桌面 activity-ipc.ts 调的那同三个函数(纪律②)。它们自己就把入参当 UNTRUSTED
     // 校验(日期格式 / 最近 30 天 / coerceDecision),这里只负责把形状从对象里取出来。
@@ -423,22 +407,16 @@ async function dispatch(op: RemoteOp, arg: unknown, deviceId: string): Promise<u
     case 'chat.new':
       return (await import('./phone-tabs')).createRemoteTab(argText(arg, 'projectId', 80))
 
+    // 历史会话:列出来 / 接回来接着聊。
     case 'chat.history': {
-      // 手机说要多少就取多少,夹在 [10, 300] —— 300 之后手机就是错的工具了。
       const want = Number((arg as { limit?: unknown } | null)?.limit)
-      const limit = Number.isFinite(want) ? Math.min(300, Math.max(10, Math.floor(want))) : 30
-      // 手机顶栏选了某个项目时**只翻那一个**。⚠️ 这条筛必须在这一层做,不能让手机拿全部
-      // 再自己筛:分页是按条数给的,而某个项目可能占了最近的绝大多数 —— 前 30 条里可能
-      // 只有 3 条是你选的那个项目的,于是屏幕上显示 3 条、点「再翻」也几乎不动。
-      // 给不出 / 认不出的一律当「全部」(不报错:那只是没筛)。
-      const projectId = argText(arg, 'projectId', 80)
-      return (await import('./phone-chat')).listHistory(limit, projectId || undefined)
+      const limit = Number.isFinite(want) && want > 0 ? Math.min(300, Math.max(10, Math.floor(want))) : 30
+      return (await import('./phone-chat')).listHistory(limit, argText(arg, 'projectId', 80) || undefined)
     }
-
-    case 'chat.open-session': {
+    case 'chat.resume-session': {
       const id = argId(arg)
-      if (!id) throw new OpRefusal('没说打开哪一段。')
-      return (await import('./phone-chat')).openSession(id)
+      if (!id) throw new OpRefusal('没说接哪一段。')
+      return (await import('./phone-chat')).resumeSession(id)
     }
 
     case 'chat.open': {
@@ -449,15 +427,13 @@ async function dispatch(op: RemoteOp, arg: unknown, deviceId: string): Promise<u
 
     // 再往前翻一页。`cursor` 是上一页的起点(手机原样还回来的);**负数和小数一律当 0**,
     // 而 0 的语义正好是"前面没有了" —— 认不出的游标不该翻出一段乱的来。
-    // `history` 说的是"这是历史会话那条路"(id 是 sessionId,日志在 CLI 的 JSONL 里)。
     case 'chat.earlier': {
       const id = argId(arg)
       if (!id) throw new OpRefusal('没说翻哪一段。')
       const want = Number((arg as { cursor?: unknown } | null)?.cursor)
       const cursor = Number.isFinite(want) ? Math.max(0, Math.floor(want)) : 0
-      const history = (arg as { history?: unknown } | null)?.history === true
       const isLogCursor = (arg as { isLogCursor?: unknown } | null)?.isLogCursor === true
-      return (await import('./phone-chat')).earlierChat(id, cursor, history, isLogCursor)
+      return (await import('./phone-chat')).earlierChat(id, cursor, isLogCursor)
     }
 
     case 'chat.send': {
@@ -493,11 +469,6 @@ async function dispatch(op: RemoteOp, arg: unknown, deviceId: string): Promise<u
       const id = argId(arg)
       return id ? (await import('./phone-chat')).modelsForChat(id) : (await import('./agent-ipc')).selectableModels()
     }
-
-    // 「对话」槽位配置里实际配的模型 id ——和上面那条答的不是同一个问题(见 shared/remote.ts
-    // 那条 op 的头注)。`''` = 没配,手机端见到空串不覆盖 `resolveDefaultRow` 的答案。
-    case 'chat.default-model':
-      return { id: (await import('./agent-ipc')).configuredDefaultModel() }
 
     // 改一段对话的档位。**入参只认那四个字段(模型 / 投入 / 编辑模式 / 全放行)、认不出的丢掉**
     // (见 argChatOptions);一个都没给就拒 —— 那是一次没有意义的写,静默办成"什么都没改"只会
@@ -756,8 +727,7 @@ async function dispatch(op: RemoteOp, arg: unknown, deviceId: string): Promise<u
     case 'butler.briefing':
       return (await import('./butler-briefing')).getBriefing()
 
-    // 秘书对话的历史 —— 手机进这一屏时用它**打底**(在这之前那一屏只有广播来的行,
-    // 所以 PWA 每次启动都是一片空白)。形状由 `ButlerHistoryReply` 说了算。
+    // 秘书对话的历史 —— 手机进这一屏时用它**打底**(广播只给得出连上之后的行)。形状由 `ButlerHistoryReply` 说了算。
     //
     // `seq` 是接缝:手机丢掉 `seq <=` 它的实时事件(`pushEvent` 不幂等)。**必须在这里、
     // 和 `butlerHistory()` 同一个同步块里取** —— 中间只要 await 一次,期间新广播的事件就会
@@ -801,17 +771,6 @@ async function dispatch(op: RemoteOp, arg: unknown, deviceId: string): Promise<u
       return (await import('./butler')).dismissProposal(id)
     }
 
-    // 「手机上这条推送我点了」。**和桌面那三条路是同一个函数**(notify-ack.ts 的 `ackEvent`)——
-    // 各抄一遍必漏一件,而漏掉的那件是静默的(比如"点了手机,✦ 那个红点还亮着")。
-    //
-    // `echoToRenderer: true`:电脑那边的渲染层压根不知道发生过这件事,不回写它 🔔 里那条不会变灰。
-    case 'notify.ack': {
-      const key = argId(arg) // eventKey 走 `id` 这个字段名 —— 和全表其它 op 一个形状
-      if (!key) throw new OpRefusal(NO_ID)
-      ;(await import('./notify-ack')).ackEvent(key, { echoToRenderer: true })
-      return { ok: true }
-    }
-
     // 真把回复发出去(由登记了发送者的插件发,见 reply-draft-senders)。**和桌面那颗按钮是同一个函数** —— 见 ②。
     case 'butler.send-reply': {
       const id = argId(arg)
@@ -828,39 +787,6 @@ async function dispatch(op: RemoteOp, arg: unknown, deviceId: string): Promise<u
     // ── 语音:把火山凭据交给手机,让它自己直连识别 ────────────────────────────
     // 为什么破了"只读非机密"的例,见 shared/remote.ts 里这条 op 的注释。
     // 关掉开关就回 null —— 手机端见 null 会安静退回「录音传电脑」那条老路,不报错。
-    // ── 推送 ────────────────────────────────────────────────────────────────
-    // 三条的准入理由都在 shared/remote.ts 的 `'push.key'` 那段注释里。
-
-    case 'push.key': {
-      const { getVapidKeys } = await import('./phone-store')
-      const { mintVapidKeys } = await import('./web-push')
-      const keys = getVapidKeys(mintVapidKeys)
-      // ⚠️ 只回**公钥**。私钥这辈子都不该离开这台电脑 —— 它就是"能给这台手机推通知"的凭据。
-      //    拿不到密钥(safeStorage 不可用 / 解不开)时回 null,手机据此说"这台电脑上开不了推送",
-      //    **别说成"你还没允许"**(那是 iOS 权限那一侧的事,两句话让人做的事完全不同)。
-      return keys ? { publicKey: keys.publicKey } : null
-    }
-
-    case 'push.subscribe': {
-      const { coercePushSubscription } = await import('../shared/remote')
-      const sub = coercePushSubscription(arg)
-      // 认不出就拒 —— 一条形状对但内容是垃圾的订阅会让这台手机**静默**收不到任何通知
-      // (理由写在 coercePushSubscription 上)。
-      if (!sub) throw new OpRefusal('这份推送订阅认不出来,重新开一次通知试试。')
-      const { setPushSubscription } = await import('./phone-store')
-      // ⚠️ 挂在 `deviceId` 上 —— 那是**服务端从令牌认出来的**,不是手机报上来的
-      //    (同 prompt.answer 那条)。手机构造不出别人的 deviceId,也就没法把订阅挂到别的设备上。
-      if (!setPushSubscription(deviceId, sub)) throw new OpRefusal('存不下推送订阅 —— 这台电脑上的加密存储不可用。')
-      return { ok: true }
-    }
-
-    case 'push.unsubscribe': {
-      const { removePushSubscription } = await import('./phone-store')
-      // 无入参:删的就是**你自己**那条。不存在也当成功 —— "关掉通知"这件事重复做一次不该报错。
-      removePushSubscription(deviceId)
-      return { ok: true }
-    }
-
     case 'stt.creds': {
       const { getSttConfig, getSttCredentials } = await import('./stt-secrets')
       const cfg = getSttConfig()

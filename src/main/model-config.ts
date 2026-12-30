@@ -390,7 +390,7 @@ export function effectiveAccount(opts: ResolveOpts = {}): Account | undefined {
  * 所有 `query()` 都用它:服务地址 / 令牌 / 模型兜底 + 客户端标识。
  *
  * ⚠️ **这条 env 只作用于本机起的子进程。** 远程引擎的执行节点在 VM 里跑,用的是**它自己进程的
- *    env**(`harness/node/headless-query-driver.ts` 靠 `CLAUDE_CODE_OAUTH_TOKEN`)—— mac 这边组
+ *    env 和它自己的登录**(`harness/node/headless-query-driver.ts`)—— mac 这边组
  *    的 env 到不了那边。所以远程引擎上的节点层覆盖今天**不生效**,设置页对远程引擎只给一行
  *    说明、不给编辑器(存了没人读比不给更糟)。
  *

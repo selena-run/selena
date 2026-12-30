@@ -36,7 +36,6 @@ import path from 'node:path'
 const CONFIGS = [
   { name: 'node', tsconfig: 'tsconfig.node.json' },
   { name: 'web', tsconfig: 'tsconfig.web.json' },
-  { name: 'mobile', tsconfig: 'tsconfig.mobile.json' },
   // ios/web —— 内容层那张离线网页。和 typecheck-parallel 的那张表**必须一致**:
   // 少一条的话,HEAD 树上这份 tsconfig 坏了也不会有人说话。没有这份 tsconfig 时跳过。
   ...(existsSync('tsconfig.ios.json') ? [{ name: 'ios', tsconfig: 'tsconfig.ios.json' }] : [])

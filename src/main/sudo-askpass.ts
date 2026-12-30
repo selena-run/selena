@@ -5,7 +5,7 @@
 // script for the password instead of reading a TTY; the helper just pipes a Unix domain
 // socket to stdout. Selena listens on that socket and feeds it whatever the user typed.
 //
-// Security (设计文档 §5.4): the password string
+// Security (设计文档 §6.5): the password string
 // only exists between `onPasswordNeeded`'s resolved value and `socket.end()` — never logged,
 // never stored as a field on any object that outlives one connection.
 
@@ -188,10 +188,11 @@ export function beginAskpassSession(opts: BeginAskpassSessionOptions): AskpassSe
   // 这条通道的 socket 开在本机 `/tmp`。给一条 `ssh nas sudo reboot` 挂上它,结果是:
   // `SUDO_ASKPASS` 这个环境变量根本不会被 ssh 带到对端去,对端的 `sudo -A` 只会报
   // 「no askpass program specified」—— 比原来那句「a terminal is required」更难懂,
-  // 而且把一个"这条路还没做"的事实伪装成了"配置坏了"。
+  // 而且把「这条通道够不着那台机器」伪装成了「配置坏了」。
   //
-  // 所以判不准(`unknown`,含一条命令里 sudo 落在不同机器上的情况)也一律不改写:
-  // 远端那几档有自己的注入器(需求文档 §7.2-§7.5,P2/P4/P5),在那之前原样放行才诚实。
+  // 所以判不准(`unknown`,含一条命令里 sudo 落在不同机器上的情况)也一律不改写。远端各有各的
+  // 路:ssh 对端由调用方派给 sudo-askpass-ssh.ts(需求文档 §7.3),VM 里的会话由节点在 VM 上调本
+  // 函数(§7.2),插件的远程启动器走插件自己的输入步骤(§7.5);`colima ssh` 没有覆盖,原样放行才诚实。
   if (target.scope !== 'local') {
     return { command: opts.command, dispose: noop, target }
   }

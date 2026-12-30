@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url'
 // SDK imports at transform time, so no runtime SDK load; the one value import that
 // reaches Electron (./mcp) is stubbed per-test with vi.mock.
 export default defineConfig({
-  // 手机端用 `@shared/*`(它自己的 vite/tsconfig 里配的)。这里也得认,否则 src/mobile
-  // 下的测试连模块都解析不出来。
+  // `ios/web` 用 `@shared/*`(vite.ios.config.ts / tsconfig.ios.json 里配的)。这里也得认,否则
+  // 那边的测试连模块都解析不出来。
   resolve: {
     alias: { '@shared': fileURLToPath(new URL('./src/shared', import.meta.url)) }
   },
@@ -27,6 +27,7 @@ export default defineConfig({
     // 判错时也是**没有任何断言会红** —— 它会跳过一个其实脏了的 target,装出来的 app 跑的是
     // 上一版代码,而构建一路绿灯。这种东西必须进 `npm run verify`。
     // `plugins/**`:插件(各组 + 本地插件共用的 plugins/lib)自己的单测,和插件放在一起。
+    // `ios/web`:原生壳子里那张内容层网页(公开树里没有这棵)。
     // 没有的目录 glob 空着不报错;各插件的 dist/、node_modules/ 由 vitest 默认 exclude 挡掉。
     include: [
       'src/**/*.test.ts',
@@ -34,6 +35,7 @@ export default defineConfig({
       'e2e/**/*.test.mjs',
       'scripts/**/*.test.mjs',
       'plugins/**/*.test.ts',
+      'ios/web/**/*.test.ts',
       'private/export/**/*.test.mjs'
     ],
     // Keep the app's own build tooling out of vitest's way.
@@ -43,7 +45,7 @@ export default defineConfig({
       reporter: ['text', 'html'],
       // Scope coverage to the modules we deliberately test (pure logic + IPC boundaries).
       // NOT the whole app: process-spawning / SDK-loop / pty / app-bootstrap code is e2e
-      // territory (ARCH-BACKLOG ⑦ anti-goal #8) — measuring it would only invite a
+      // territory — measuring it would only invite a
       // brittle chase for a number. No hard threshold for the same reason.
       include: [
         'src/main/permission.ts',

@@ -62,7 +62,7 @@ export function withGitOp<T>(channel: string, projectId: string, fn: () => Promi
 }
 
 // ── 仓库根在项目目录**之外**时,这条 git 在哪台机器上跑(B2,2026-11-07)──────────────────
-// git-ipc 的通道从这天起 cwd 一律是**仓库根**(DECISIONS 08-12 那条定案,见 git-ipc/shared.ts 的
+// git-ipc 的通道从这天起 cwd 一律是**仓库根**(见 git-ipc/shared.ts 的
 // withRepoDir)。子目录项目(monorepo 里把 `<repo>/pkg/web` 当项目打开)的仓库根在项目目录
 // **上面**,而 {@link harnessAt} 是拿**项目目录**做前缀匹配的 —— 远程项目的仓库根
 // 因此会被判成本机,在这台 mac 上 ENOENT。

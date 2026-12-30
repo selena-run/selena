@@ -33,6 +33,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { AgentAnswer, AgentQuestion, PermissionDecision, PermissionRequest } from '../../shared/agent'
+import type { TabPast } from '../../shared/api/agent'
 import type { Project } from '../../shared/project'
 import type { TabStep } from '../../shared/store'
 import { emptyTab, transcriptToChatItems } from './chat-log'
@@ -62,6 +63,8 @@ export interface UseTabsResult {
       after?: (tabId: string) => void
     }
   ) => void
+  /** 手机上接回来的历史会话落成标签后,把旧记录补在最前面(见函数本体注释)。 */
+  loadTabPast: (tabId: string, projectId: string, past: TabPast) => void
   selectTab: (oneBased: number) => void
   stepTab: (step: TabStep, n?: number) => void
   answer: (
@@ -152,21 +155,26 @@ export function useTabs(pid: string, projects: readonly Project[]): UseTabsResul
       if (opts.after) pendingAfter.current.push({ id, fn: opts.after })
       return
     }
-    // `progress` = 正在做、做完就过去了 ⇒ 轨上是空心慢脉冲点。它下一刻就会被 `intro` 整条
-    // 换掉,所以这里该读作"还在转",而不是一条与别的通知等重的记录。
-    const loading: ChatItem = {
-      id: idCounter.current++,
-      kind: 'notice',
-      level: 'info',
-      noticeKind: 'progress',
-      text: '正在载入这次对话的历史…'
-    }
-    setTabs((prev) => fillTints([...prev, { ...t, sessionId, title: title || '继续对话', items: [loading] }]))
+    setTabs((prev) => fillTints([...prev, { ...t, sessionId, title: title || '继续对话', items: [pastLoadingItem()] }]))
     setActiveId(id)
-    void window.api.agent
-      .sessionTranscript(sessionId)
-      .then((r) => {
-        const past = r.items ? transcriptToChatItems(r.items, idCounter) : []
+    void readPast(() => window.api.agent.sessionTranscript(sessionId)).then((items) => {
+      patchTab(id, (tab) => ({ ...tab, items }))
+      // 历史没载进来不影响"把新问题问出去"—— 会话上下文在 SDK 那头,和这边画不画得出来无关。
+      opts.after?.(id)
+    })
+  }
+
+  /** `progress` = 正在做、做完就过去了 ⇒ 轨上是空心慢脉冲点。它下一刻就会被 `readPast` 的结果整条
+   *  换掉,所以这里该读作"还在转",而不是一条与别的通知等重的记录。 */
+  function pastLoadingItem(): ChatItem {
+    return { id: idCounter.current++, kind: 'notice', level: 'info', noticeKind: 'progress', text: '正在载入这次对话的历史…' }
+  }
+
+  /** 读一段旧会话的记录,折成放进标签页的条目:开头一句说明 + 旧内容。读不到也给一句话,**不抛**。 */
+  function readPast(read: () => ReturnType<typeof window.api.agent.sessionTranscript>, upTo?: number): Promise<ChatItem[]> {
+    return read()
+      .then((r): ChatItem[] => {
+        const past = r.items ? transcriptToChatItems(r.items.slice(0, upTo), idCounter) : []
         // ⚠️ 三句话对三种情况,别再合成一句。原来只有「没找到这次对话的历史记录」,而对远程
         //    项目那句是**假的** —— 记录就在节点那台机器上躺着,只是控制面读不到(见 §5.6)。
         const intro: ChatItem = {
@@ -179,17 +187,26 @@ export function useTabs(pid: string, projects: readonly Project[]): UseTabsResul
               ? '以下是这次对话的历史记录 —— 继续输入就能接着聊,我记得之前的内容。'
               : '没找到这次对话的历史记录,不过你可以直接继续聊,我仍保有之前的上下文。'
         }
-        patchTab(id, (tab) => ({ ...tab, items: [intro, ...past] }))
-        opts.after?.(id)
+        return [intro, ...past]
       })
-      .catch(() => {
-        patchTab(id, (tab) => ({
-          ...tab,
-          items: [{ id: idCounter.current++, kind: 'notice', level: 'info', text: '历史记录没能载入,但你可以直接继续聊。' }]
-        }))
-        // 历史没载进来不影响"把新问题问出去"—— 会话上下文在 SDK 那头,和这边画不画得出来无关。
-        opts.after?.(id)
-      })
+      .catch((): ChatItem[] => [
+        { id: idCounter.current++, kind: 'notice', level: 'info', text: '历史记录没能载入,但你可以直接继续聊。' }
+      ])
+  }
+
+  /**
+   * 手机上接回来的那段落成标签后,补出它的旧记录。
+   *
+   * 和上面不同,这条标签可能已经在跑新的一轮(手机接回来就问了一句),所以:
+   *  · 只换掉自己放的那条 loading,后面的实时内容原样留着;
+   *  · 只取接回来那一刻的前 `past.items` 条 —— 之后说的那些已经从实时那条路来了,再取就重复。
+   */
+  function loadTabPast(tabId: string, projectId: string, past: TabPast): void {
+    const loading = pastLoadingItem()
+    patchTab(tabId, (tab) => ({ ...tab, items: [loading, ...tab.items] }))
+    void readPast(() => window.api.agent.sessionTranscript(past.sessionId, projectId), past.items).then((items) =>
+      patchTab(tabId, (tab) => ({ ...tab, items: tab.items.flatMap((it) => (it.id === loading.id ? items : [it])) }))
+    )
   }
 
   function selectTab(oneBased: number): void {
@@ -321,6 +338,7 @@ export function useTabs(pid: string, projects: readonly Project[]): UseTabsResul
     reorderTabsForProject,
     newTab,
     resumeSessionInNewTab,
+    loadTabPast,
     selectTab,
     stepTab,
     answer,

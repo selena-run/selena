@@ -21,7 +21,7 @@ vi.mock('electron', () => ({
   BrowserWindow: { getAllWindows: () => windows }
 }))
 /** `tabs[]`(渲染层落的盘)。`noteRemoteTabMeta` 只给这里面确有其人的 tab 记会话 id / 标题。 */
-let stateTabs: Array<{ id: string; sessionId: string | null; title?: string | null }> = []
+let stateTabs: Array<{ id: string; projectId?: string; sessionId: string | null; title?: string | null }> = []
 vi.mock('./store', () => ({ loadState: () => ({ tabs: stateTabs }) }))
 vi.mock('./fanout', () => ({ broadcast: (channel: string, payload: unknown) => sent.push({ channel, payload }) }))
 vi.mock('./projects', () => ({
@@ -42,9 +42,11 @@ const {
   createRemoteTab,
   isTabClosing,
   noteRemoteTabMeta,
+  noteTabsLanded,
   pendingTabMeta,
   pruneClosingTabs,
   recentRemoteTab,
+  tabForSession,
   takeClosedTabs,
   takePendingTabMeta,
   takePendingTabs
@@ -127,6 +129,63 @@ describe('新开一段', () => {
   })
 })
 
+// ── 从历史里接回来的那种 ──────────────────────────────────────────────────────
+describe('接回一段历史会话', () => {
+  // 内存表跨用例留着,每条用自己的会话 id。
+  let n = 0
+  let past = { sessionId: '', items: 12 }
+  beforeEach(() => void (past = { sessionId: `s-old-${++n}`, items: 12 }))
+
+  it('★ 会话 id 当场就在:下一句话直接接着它;标题 / past 两条路都带上', () => {
+    const { id } = createRemoteTab('p-1', { title: '上周那段', past })
+    expect(recentRemoteTab(id)).toMatchObject({ sessionId: past.sessionId, title: '上周那段', past })
+    expect(takePendingTabs()).toEqual([expect.objectContaining({ id, sessionId: past.sessionId, title: '上周那段', past })])
+    // 有窗口:广播出去的那份也带,而且内存表照样答得出来(存根这时候没有)。
+    windows = [{ isDestroyed: () => false }]
+    const b = createRemoteTab('p-1', { title: '上周那段', past }).id
+    expect(sent.at(-1)!.payload).toMatchObject({ id: b, sessionId: past.sessionId, past })
+    expect(recentRemoteTab(b)).toMatchObject({ sessionId: past.sessionId, title: '上周那段', past })
+  })
+
+  it('★★ tabForSession:落了盘的、存根里的都找得到;关掉的不算', () => {
+    expect(tabForSession(past.sessionId)).toBeNull()
+    const { id } = createRemoteTab('p-1', { past })
+    expect(tabForSession(past.sessionId)).toEqual({ id, projectId: 'p-1', projectName: '沙丘' })
+    closeRemoteTab(id)
+    expect(tabForSession(past.sessionId)).toBeNull()
+
+    stateTabs = [{ id: 'tab-3', projectId: 'p-1', sessionId: past.sessionId }]
+    expect(tabForSession(past.sessionId)).toEqual({ id: 'tab-3', projectId: 'p-1', projectName: '沙丘' })
+    closeRemoteTab('tab-3')
+    expect(tabForSession(past.sessionId)).toBeNull()
+  })
+
+  it('tabForSession:没窗口时那条 tab 换过会话 ⇒ 认新的那个,不认盘上旧的', () => {
+    stateTabs = [{ id: 'tab-3', projectId: 'p-1', sessionId: past.sessionId }]
+    noteRemoteTabMeta('tab-3', { sessionId: 's-new' })
+    expect(tabForSession(past.sessionId)).toBeNull()
+    expect(tabForSession('s-new')?.id).toBe('tab-3')
+  })
+
+  it('★ 落进 tabs[] 就从内存表划掉:电脑上关掉之后,不许再接到这条已经没了的标签页', () => {
+    windows = [{ isDestroyed: () => false }]
+    const { id } = createRemoteTab('p-1', { past })
+    expect(tabForSession(past.sessionId)?.id).toBe(id)
+    noteTabsLanded([id])
+    expect(recentRemoteTab(id)).toBeNull()
+    expect(tabForSession(past.sessionId)).toBeNull()
+  })
+
+  it('★ 超上限:随手翻开的历史挤不掉手机上新聊的那段(历史还能再接一次)', () => {
+    const talked = createRemoteTab().id
+    noteRemoteTabMeta(talked, { sessionId: 's-talked' })
+    for (let i = 0; i < 15; i++) createRemoteTab('p-1', { past: { sessionId: `s-${i}`, items: 1 } })
+    const got = takePendingTabs().map((s) => s.id)
+    expect(got).toHaveLength(10)
+    expect(got).toContain(talked)
+  })
+})
+
 // ── 重启之后、窗口开起来之前 ─────────────────────────────────────────────────────
 // `recent` 只在内存里,重启就空了;存根还躺在 `remote-tabs.json` 里。只查内存的话,手机上开过
 // 的那几段在开窗前一律"已经不在了"(2026-12-10)。
@@ -169,6 +228,16 @@ describe('重启后:盘上的存根顶上内存表', () => {
   it('标题形状不对就丢这个字段,不丢整条', async () => {
     const m = await restartWith([{ id: 'tab-r-1', projectId: 'p-1', createdAt: '', title: 42, sessionId: '' }])
     expect(m.takePendingTabs()).toEqual([{ id: 'tab-r-1', projectId: 'p-1', createdAt: '' }])
+  })
+
+  it('past 同上:形状对就留,不对只丢这个字段', async () => {
+    const base = { projectId: 'p-1', createdAt: '' }
+    const m = await restartWith([
+      { id: 'a', ...base, past: { sessionId: 's', items: 3 } },
+      { id: 'b', ...base, past: { sessionId: 's', items: -1 } },
+      { id: 'c', ...base, past: 's' }
+    ])
+    expect(m.takePendingTabs()).toEqual([{ id: 'a', ...base, past: { sessionId: 's', items: 3 } }, { id: 'b', ...base }, { id: 'c', ...base }])
   })
 })
 

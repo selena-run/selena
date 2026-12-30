@@ -178,14 +178,13 @@ async function preflight() {
   }
   // ★ 还有一道:**控制面在起节点之前先查 VM 里有没有 Claude 凭据**
   //   (`colima-node.ts:463 describeCredentialProbe`,判据是 ~/.claude/.credentials.json
-  //   或 .oauth-token 存在且 ≥ MIN_OAUTH_TOKEN_BYTES=20 字节)。
+  //   存在且 ≥ MIN_CREDENTIALS_BYTES=20 字节)。
   //   ⚠️ 这跟"要不要发对话"**没关系** —— 2026-08-29 第一次真跑就栽在这儿:4.2 全程不发一句话,
   //   照样被拦在 `provisionNode` 那一步,因为闸在**起节点**之前,不在"用 SDK"之前。
   //   放进前置(而不是让 TV-0 判红)是因为这属于"环境没到位",不是产品坏了。
   const cred = await vm(
     PROFILE_B,
-    `c="$HOME/.claude/.credentials.json"; t="$HOME/.claude/.oauth-token"; ` +
-      `if [ -s "$c" ]; then wc -c < "$c" | tr -d " "; elif [ -s "$t" ]; then wc -c < "$t" | tr -d " "; else echo 0; fi`
+    `c="$HOME/.claude/.credentials.json"; if [ -s "$c" ]; then wc -c < "$c" | tr -d " "; else echo 0; fi`
   ).catch(() => '0')
   if (Number(cred) < 20) {
     return (

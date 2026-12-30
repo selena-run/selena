@@ -27,12 +27,12 @@ import { takeAuthExpired } from './claude-auth'
 import { appendAudit } from './audit'
 import { buildMcpServersForWire } from './mcp'
 import { projectEngineDailyUsage, projectEngineUsage } from './engine-usage'
-import { effectiveAccount, modelFor, modelUnconfiguredWarning, resolvedFor } from './model-config'
+import { effectiveAccount, modelUnconfiguredWarning, resolvedFor } from './model-config'
 import { accountRecord } from './account-store'
 import { accountHasModel, FALLBACK_MODELS, modelListFor } from '../shared/agent-choices'
 import { fresherUsage, isUsageStale } from '../shared/usage'
 import type { PermissionRules } from '../shared/perm-rules'
-import type { HarnessRuntime } from '../shared/harness'
+import { LOCAL_CLAUDE_HARNESS_ID, type HarnessRuntime } from '../shared/harness'
 import { runtimeOfAccount } from '../shared/engine-binding'
 import { ENGINES, isHarnessRuntime } from '../shared/engines'
 import { coercePermRules } from '../shared/perm-rules'
@@ -328,23 +328,6 @@ export async function selectableModels(tabId?: string, hint?: { projectId?: stri
 }
 
 /**
- * 「对话」槽位账号配置里**实际配的模型 id**——给手机端 `chat.default-model` 用(那条 op 的
- * 头注写了它跟 `chat.models`/`resolveDefaultRow` 答的是两个不同的问题)。
- *
- * `modelFor('main', …)` 和 `agent.ts` 建会话那句 `model: model || modelFor('main', …)`
- * 读的是同一个函数——这不是猜账号配的是什么,是这个账号**真的会被传给 SDK** 的那个值。
- * `''` = 没配(`resolveModel` 对空字符串/订阅账号留空都答 `undefined`),这种情况下 SDK
- * 自己的兜底就是唯一答案,调用方(`applyConfiguredDefault`)见到 `''` 会原样放行,不覆盖。
- *
- * ⚠️ 按当前项目解析(`currentProjectId()`)——P2 账号可以按项目覆盖,不传的话网关账号
- * 项目层配的模型会被落回全局层,答案对不上"电脑此刻停在哪个项目"这一说法。
- */
-export function configuredDefaultModel(): string {
-  const projectId = currentProjectId()
-  return modelFor('main', { projectId, harnessId: harnessForProject(projectId) }) ?? ''
-}
-
-/**
  * 账号用量 —— **手机顶栏那颗 pill 和桌面那颗读的是同一个函数体**(`agent:usage` 也走它)。
  *
  * 还没注册过 handler(窗口没起来过)时不抛错、返回 null:手机可以在桌面窗口全关着的时候
@@ -393,9 +376,10 @@ export function registerAgentHandlers(ctx: IpcContext): void {
   // ⚠️ 走 `transcriptAt(currentProjectDir(), …)` 而不是直接读本机盘:那份 jsonl 在**跑这段
   //    会话的那台机器**上。原来这里直调 `readSessionTranscript`,于是远程项目点开任何一条
   //    历史都是一片空白 + 一句「没找到这次对话的历史记录」—— 而记录就在 VM 里躺着。
-  ipcMain.handle(CH.agent.sessionTranscript, async (_e, sessionId: unknown): Promise<TranscriptLoad> => {
+  // `projectId`:手机上接回来的那段多半不在电脑此刻停着的项目里,由渲染层说清是哪个;缺席 = 当前项目。
+  ipcMain.handle(CH.agent.sessionTranscript, async (_e, sessionId: unknown, projectId?: unknown): Promise<TranscriptLoad> => {
     if (typeof sessionId !== 'string') return { items: null }
-    const cwd = currentProjectDir()
+    const cwd = typeof projectId === 'string' && projectId ? dirForProject(projectId) : currentProjectDir()
     if (!cwd) return { items: null, error: NO_CURRENT_DIR }
     try {
       return { items: await transcriptAt(cwd, sessionId, { withImages: true }) }
@@ -1152,7 +1136,7 @@ export function registerAgentHandlers(ctx: IpcContext): void {
   //
   // 给的是 pending 表里那份 `{ channel, payload }` 原样(和 park 广播出去的是同一个对象),形状
   // 校验和分拣在 preload(coerceLivePrompts,跟 onPermissionRequest / onQuestion 同一套 guard)。
-  // **只给权限卡和澄清卡**:sudo 密码卡另有一套单例 UI(App 的 setSudoAskpass),也不进 Dock 计数
+  // **只给权限卡和澄清卡**:sudo 密码卡另有一套 UI(App 的 `sudoAsks` 队列),也不进 Dock 计数
   // (waitingRunCount 跳过 askpass)—— 它的「重载后丢卡」是同一类缺口,但不在这次的范围里。
   //
   // 否掉的另一种:main 在 did-finish-load 时把卡**推**给这个窗口。推的那一刻渲染层的订阅不保证
@@ -1218,7 +1202,7 @@ export function registerAgentHandlers(ctx: IpcContext): void {
   //    同期真值从 13% 爬到 24%。来源是一段**闲置会话** —— 会话的用量视图只在它自己发请求时
   //    才更新,人不跟那个标签页说话,它就一直答同一个数(实测一小时里 60 条记录里的那份一模一样,
   //    连 `resetsAt` 的微秒位都不变,所以 get_usage 是纯内存读、不走网络)。
-  //    (⚠️ 2026-12 的 CLI 已经**不是**纯内存读了 —— 见 readUsage 开头,现在先走主进程直取。)
+  //    (⚠️ 2026-12 的 CLI 已经**不是**纯内存读了 —— 见 readUsage 开头,现在先读 CLI 记下的那份。)
   //    正因为不走网络,**问遍所有会话几乎零成本** —— 所以现在一律问全,再挑取样最晚的那份
   //    (判据见 shared/usage.ts 的 compareUsageRecency:同一代窗口里利用率只增不减)。
   /**
@@ -1242,15 +1226,23 @@ export function registerAgentHandlers(ctx: IpcContext): void {
       if (timer) clearTimeout(timer)
     }
   }
+  /** 请**一段**用订阅账号的本机 Claude 会话去查一次用量(别的引擎、网关账号、VM 里的会话都答不出这台机器的账号)。 */
+  async function askOneLocalSession(): Promise<void> {
+    for (const [key, session] of sessions) {
+      const projectId = sessionProjects.get(key)
+      if (!projectId || harnessForProject(projectId) !== LOCAL_CLAUDE_HARNESS_ID) continue
+      if ((await askUsage(session))?.available) return
+    }
+  }
   async function readUsage(): Promise<AccountUsage | null> {
-    // ⚠️ 先用主进程自己直取的那份(2026-12-02 起,见 reset-vouchers.ts 头注)。它新鲜就**不再问会话**:
-    //    新版 CLI 的 get_usage 不是纯内存读了,会去打 `/api/oauth/usage`;下面那样并行问遍所有会话,
-    //    就是一轮 N 个请求一起撞按令牌的限流,输掉的会话退回内存里冻住的响应头快照(重置券那天是
-    //    券前的 91%)。直取取不到 / 老过信任期,才走下面原来那条路。
-    const direct = await import('./reset-vouchers')
-      .then((m) => m.readDirectUsage())
-      .catch(swallow('usage:direct', null))
-    if (direct?.available && !isUsageStale(direct)) return direct
+    // ⚠️ 先用 CLI 自己查到、记在 `.claude.json` 里的那份(见 reset-vouchers.ts 头注)。它新鲜就**不再问遍会话**:
+    //    新版 CLI 的 get_usage 会去打 `/api/oauth/usage`,并行问遍所有会话就是一轮 N 个请求一起撞按令牌的
+    //    限流,输掉的会话退回内存里冻住的响应头快照(重置券那天是券前的 91%)。所以要刷新时只问**一段**。
+    //    查不到 / 老过信任期,才走下面原来那条路。
+    const cli = await import('./reset-vouchers')
+      .then((m) => m.readCliUsage(askOneLocalSession))
+      .catch(swallow('usage:cli', null))
+    if (cli?.available && !isUsageStale(cli)) return cli
     // 会话是这台机器的(键 `local:<tabId>`),不再属于某个窗口 —— 所以随便哪一段都能答,
     // 不用再按 sender 前缀筛。并行问:一次控制请求的往返本来就短,串行只是白等。
     const answers = await Promise.all([...sessions.values()].map((s) => askUsage(s)))
@@ -1290,9 +1282,8 @@ export function registerAgentHandlers(ctx: IpcContext): void {
   ipcMain.handle(CH.agent.engineDailyUsage, (_e, projectId: unknown) => projectEngineDailyUsage(projectId))
 
   // ── agent:reset-vouchers ─────────────────────────────────────────────────────
-  // 重置券(礼盒)。**又是第三个数据源**:不走会话,主进程拿 CLI 那份 OAuth 凭据只读地直接问
-  // `/api/oauth/usage?cedar_ember=1` —— 为什么不能走会话、凭据纪律,见 reset-vouchers.ts 文件头。
-  // 节流在那个模块里(5 分钟一次),渲染侧怎么频繁问都只是读缓存。
+  // 重置券(礼盒)。和上面的用量同一份回包,但只有 CLI 的 `/usage` 界面查得到,节流也在那个模块里 ——
+  // 见 reset-vouchers.ts 文件头。
   ipcMain.handle(CH.agent.resetVouchers, async () => (await import('./reset-vouchers')).readResetVouchers())
 
   // ── agent:models ─────────────────────────────────────────────────────────────

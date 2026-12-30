@@ -15,7 +15,7 @@
 // 2026-12-02 现场:用了一张满额券,服务端 7 天那格从 100% 清到 6%,但 `seven_day.resets_at` **不变**
 // (仍是周六 20:00)—— 同一代窗口里值合法地掉了下去。旧逻辑把它当旧快照拒收,pill 那边因为
 // 5 小时那格换了代自己恢复了,这张图却钉死在 100%、一直喊「本周期额度已经用满」。
-// 所以回落不是一律拒收:这份是主进程直取的权威快照(见 {@link isAuthoritativeUsage})时照收。
+// 所以回落不是一律拒收:这份是CLI 记下的权威快照(见 {@link isAuthoritativeUsage})时照收。
 // 掉下去的那一截记成「券前已用」(WeekTrendView.spent),外推照旧从周期起点算、把它也算进消耗里
 // (见 {@link trendRate})—— 第一版把外推起点挪到券那一刻,结果券后一整天都给不出预计。
 
@@ -72,7 +72,7 @@ function resetMs(w: UsageWindow): number | null {
 /**
  * 记一笔。返回新的记录;**没变化时原样返回同一个引用**(调用方据此决定要不要写盘)。
  *
- * `opts.authoritative` = 这份是主进程直取的权威快照(见 {@link isAuthoritativeUsage})。
+ * `opts.authoritative` = 这份是CLI 记下的权威快照(见 {@link isAuthoritativeUsage})。
  *
  * 不收的几种:
  *  * 没有 seven_day / resetsAt 认不出 —— 横轴都定不了。
@@ -96,12 +96,12 @@ export function recordWeekSample(
   if (!prev || Math.abs(reset - prev.resetsAt) > RESET_JITTER_MS) {
     // **换代只认权威快照**,方向不论(还一笔都没记的时候除外 —— 没有可冲掉的东西)。
     //  · 往前挪:2026-12-09 现场,服务端把周期整个改了锚点,seven_day.resets_at 从 12-12 12:00Z 提前到
-    //    12-10 19:00Z。旧逻辑"更早 = 旧快照"把每一份直取都扔掉,记录钉死在旧一代上,weekTrendView 又因为
+    //    12-10 19:00Z。旧逻辑"更早 = 旧快照"把每一份权威快照都扔掉,记录钉死在旧一代上,weekTrendView 又因为
     //    两代对不上返回 null —— 图上一直是「还没采到本周期的数据」,要等新周期过完才自愈。
     //  · 往后挪:会话答的 `seven_day` 是**那个会话所用模型**的周额度(Fable 会话答的是 Fable 那格,
-    //    CLI 照样标 seven_day)。两格的重置时刻一旦分开,直取坏掉的那段里 Fable 会话的一份就会被当成换代,
+    //    CLI 照样标 seven_day)。两格的重置时刻一旦分开,权威快照断供的那段里 Fable 会话的一份就会被当成换代,
     //    把本周的记录冲掉,之后在两代之间来回翻。
-    // 代价:直取长时间坏着时,正常的周换代要等它恢复才跟上(这期间图是空的,不是错的)。
+    // 代价:权威快照长时间断供时,正常的周换代要等它恢复才跟上(这期间图是空的,不是错的)。
     // 旧一代的 runs 不搬过来:锚点换了,计数器也是另一个,接上去就是把两条曲线拼成一条。
     if (prev && !opts.authoritative) return prev
     return { v: 1, resetsAt: reset, runs: [{ t0: now, t1: now, u }] }
@@ -111,8 +111,8 @@ export function recordWeekSample(
   if (!last) return { ...prev, runs: [{ t0: now, t1: now, u }] }
   if (now <= last.t1) return prev // 时钟回拨 / 同一时刻重复收到
   // 掉了**不到 1 个点** = 取整口径不同,不是重置券。服务端的整数 `utilization` 是向上取整的
-  // (99.1 → 100),而直取那份带 `utilization_precise`(2026-12-05 起 pill 用它):升级前记下的 100、
-  // 或直取坏掉时会话答的 100,后面接一份直取的 99.1,就是这个形状。当成重置会让 weekTrendView 把
+  // (99.1 → 100),而权威快照带 `utilization_precise`(2026-12-05 起 pill 用它):升级前记下的 100、
+  // 或断供时会话答的 100,后面接一份权威快照的 99.1,就是这个形状。当成重置会让 weekTrendView 把
   // 整整 100 记进 spent,外推速度直接翻倍。原地延长上一段 —— 图上至多高画不到 1 个点,等真值追上来。
   // 真的重置券是一次清掉一大截(实测 100 → 6),离这条线远得很。
   if (u < last.u && last.u - u < 1) return { ...prev, runs: [...prev.runs.slice(0, -1), { ...last, t1: now }] }
@@ -125,7 +125,7 @@ export function recordWeekSample(
 }
 
 /**
- * 这份是不是**权威快照**(`fetchedAt`,主进程直取 `/api/oauth/usage` 的那份)。它是服务端此刻、
+ * 这份是不是**权威快照**(带 `fetchedAt`,CLI 自己查到并记下的那份)。它是服务端此刻、
  * All models 口径的值,所以只有它能让记录换代、或在同一代里往下掉(重置券)。
  *
  * 会话答的那份一律不认:那天现场里会话答过券前冻住的 91%,而"拿 pill 手上那份比一比"这类推断

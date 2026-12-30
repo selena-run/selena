@@ -13,20 +13,15 @@
 //   phone-store.ts  落盘
 //   这里            只做:拉起 / 拆掉 / 路由 / 把上面几层接起来
 //
-// ── 这一期(第 2 期)只到"认证跑通" ────────────────────────────────────────────
-// WS 连上来之后目前只回 hello,业务命令是第 3 期的事。先把最难证伪的一关(证书 + 手机
-// 真能连上)立住,后面全压在它上面。
+// ── 这里不发网页 ──────────────────────────────────────────────────────────────
+// 唯一的客户端是 iOS 原生 app(ios/)。HTTP 那几条路只有:配对、令牌问询、图片上传/下载、
+// HTML 预览、CA 证书、健康检查;其余路径(含 `/`)一律 404。业务全在 `/ws` 上。
 
 import { createServer as createHttpsServer, request as httpsRequest, type Server as HttpsServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { createSecureContext, type TLSSocket } from 'node:tls'
 import { randomBytes } from 'node:crypto'
 import type { Duplex } from 'node:stream'
-import { existsSync } from 'node:fs'
-import { readFile, stat } from 'node:fs/promises'
-import { extname, join, normalize, sep } from 'node:path'
-import { gzip } from 'node:zlib'
-import { promisify } from 'node:util'
 import { WebSocketServer, type WebSocket } from 'ws'
 import {
   claimPairingCode,
@@ -45,13 +40,11 @@ import {
   checkHostWithRelay,
   checkOriginWithRelay,
   describeBindError,
-  expectedOrigin,
   isLoopback,
   isRelayServername,
   primaryName,
   publicNames,
   relayCertNames,
-  relayOrigins,
   relayRouteAllowed,
   remoteUrl
 } from './phone-net'
@@ -60,7 +53,6 @@ import { clearPreviewTickets, parsePreviewPath } from './preview-tickets'
 import { swallow } from './swallow'
 import { wireJson } from './wire-json'
 import { opErrorText } from './phone-op-error'
-import { AUC_ORIGIN } from '../shared/asr-auc'
 import {
   BIND_ALL,
   coerceAddress,
@@ -78,18 +70,6 @@ import {
   type RemoteRunState
 } from '../shared/remote'
 import { CH } from '../shared/api/channels'
-
-/**
- * 移动端 bundle 静态根的**缺省值** —— 只有单测在用(源码树里 = `src/mobile/`)。
- *
- * ⚠️ 正式路径由 phone-ipc 经 {@link RemoteDeps.mobileDir} 传进来(`app.getAppPath()/out/mobile`),
- * **不能靠这里的 `__dirname`**:phone-ipc 是 `await import('./phone-server')` 懒加载的,打包后这个模块
- * 落在 `out/main/chunks/phone-server-*.js`,`__dirname/../mobile` 是不存在的 `out/main/mobile` ——
- * 手机拿到的永远是占位页,配不上对。二分定位到 4f9544fb(12-19):为加 plugin-host 给 main 显式写了
- * `rollupOptions.input`,chunk 从 out/main/ 挪进了 out/main/chunks/;只删 plugin-host 那行、input 仍显式写着,
- * 照样落在 chunks/ —— 起因是「显式写了 input」不是「多一个入口」。remote-probe 因此 34 条红(M1 页面上是占位页)。
- */
-const DEFAULT_MOBILE_DIR = join(__dirname, '../mobile')
 
 const MAX_BODY = 64 * 1024
 /**
@@ -140,8 +120,6 @@ const TOKEN_PREFIX = 'tok.'
  */
 export interface RemoteDeps {
   pepper: Buffer
-  /** 手机网页(out/mobile)的绝对路径。不给 = {@link DEFAULT_MOBILE_DIR}(只给单测用,见那边的注释)。 */
-  mobileDir?: string
   /**
    * `relay`:中继 SNI 上给的那张叶证书(SAN 只有中继域名,见 phone-cert 的 LeafStem)。
    * 配了中继却没给它 ⇒ 中继 SNI 上落回直连那张,而直连那张不含中继域名,手机校主机名会拒掉
@@ -196,7 +174,7 @@ export interface ServerHandle {
   message?: string
   url: string
   /**
-   * 此刻连着的**设备 id**(按设备去重:一台手机开两个标签页算一台)。
+   * 此刻连着的**设备 id**(按设备去重:一台手机同时有两条连接也算一台)。
    *
    * 返回 id 而不是个数,是因为界面要标出"这一行是不是正连着的那台" —— 而个数只是
    * `.length`。给两个方法就等于给两处真值,那两处一定会漂移。
@@ -219,7 +197,7 @@ interface Client {
 /**
  * 心跳间隔。**这条是为了让「此刻连着几台」说的是真话。**
  *
- * 手机不在时最常见的断法**不发 FIN**:iOS 挂起后台标签页、ZeroTier 掉线、人走出 Wi-Fi ——
+ * 手机不在时最常见的断法**不发 FIN**:iOS 挂起后台 app、ZeroTier 掉线、人走出 Wi-Fi ——
  * 服务端这边那个 socket 就那么挂着,`close` 事件要等 TCP 自己放弃(在安静的链路上可以是
  * 十几分钟,甚至一直不来)。于是电脑上写着「手机 1」,而手机早就在兜里睡着了。
  *
@@ -229,60 +207,25 @@ interface Client {
 const HEARTBEAT_MS = 15_000
 
 /**
- * 响应头。移动端文档的 CSP 也在这儿 —— **刻意不在 index.html 里放一份 meta**:
- * 桌面那边要 meta 是因为它经 `file://` 加载、响应头不一定生效;移动端永远走 HTTP,
- * 头一定生效。再放一份就是又造一处会漂移的副本(全仓已经有两份 PROD_CSP 要对齐了)。
+ * 应用这一侧(除 `/preview/` 外)所有响应的头。
+ *
+ * 这个端口不发网页,所以策略就是"什么都不许":有人拿浏览器打开这些地址时,响应体不会被当成
+ * 页面跑起来、也嵌不进别的页面。
  */
-function securityHeaders(origins: string[]): Record<string, string> {
-  return {
-    'content-security-policy': [
-      "default-src 'none'",
-      "script-src 'self'",
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      // 装到主屏要读 manifest —— 少了这条 iOS 拿不到图标和 display 模式。
-      "manifest-src 'self'",
-      "font-src 'self'",
-      // 同源的 wss:// 理论上被 'self' 覆盖,但 WebKit 历史上并不总是这么实现 ——
-      // 这里显式带上确切的 origin,不用通配的 `ws:`。
-      //
-      // ⚠️ **要列出全部对外名字,不能只放 primary。** 页面是从哪个名字打开的,它的 WS 就要连
-      // 那个名字(`net.ts` 用的是 `location`)。只放 primary 的后果:用第二个名字打开的那台
-      // 手机页面能加载、能鉴权,但 WS 被 CSP 拦掉 —— 症状是"一直连不上"而服务端一行日志都没有。
-      //
-      // 末尾那个 openspeech 是**手机直连火山识别语音**要用的(接口原生支持 CORS)。
-      // 只放这一个确切的 host:这是整份策略里唯一一处出网,写宽了就等于把这个页面
-      // 能往哪儿发数据这件事交给了以后的自己去猜。
-      `connect-src 'self' ${origins.map((o) => o.replace('https://', 'wss://')).join(' ')} ${AUC_ORIGIN}`,
-      "media-src 'self' blob:",
-      // 会话里那些 .html 的预览 —— 手机端把它塞进一枚 iframe(见下面的 `/preview/` 路由)。
-      // ⚠️ **必须显式给**:`default-src 'none'` 会一路兜到 frame-src,少了这条 iframe 压根
-      // 加载不了,而控制台只有一条 CSP 违规,没人会往"父页面的策略"上想。
-      "frame-src 'self'",
-      "base-uri 'none'",
-      "form-action 'none'",
-      "frame-ancestors 'none'",
-      "object-src 'none'",
-      "worker-src 'self'"
-    ].join('; '),
-    'x-content-type-options': 'nosniff',
-    'referrer-policy': 'no-referrer',
-    'cross-origin-opener-policy': 'same-origin',
-    'cross-origin-resource-policy': 'same-origin',
-    'x-frame-options': 'DENY',
-    // ⚠️ `camera=(self)` 而不是 `camera=()`:配对页要扫电脑上那张二维码,而 `()` 是
-    // **谁都不许**(包括本页面)—— 那样 `getUserMedia({video})` 会被浏览器直接拒掉,而报错
-    // 长得像"用户没允许",能查很久。麦克风没列在这儿,走的是默认的 `self`(语音输入靠它)。
-    'permissions-policy': 'camera=(self), geolocation=(), payment=(), usb=()',
-    'cache-control': 'no-store'
-  }
+const SECURITY_HEADERS: Record<string, string> = {
+  'content-security-policy': "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'no-referrer',
+  'cross-origin-resource-policy': 'same-origin',
+  'x-frame-options': 'DENY',
+  'cache-control': 'no-store'
 }
 
 /**
- * 预览响应的头 —— **和 {@link securityHeaders} 是两份,不能复用**。这四条差异每一条都是
+ * 预览响应的头 —— **和 {@link SECURITY_HEADERS} 是两份,不能复用**。这四条差异每一条都是
  * "写错了就一片空白、而且看不出为什么",所以逐条写明白:
  *
- * ① **CSP 换成宽松的一份。** 应用那份是 `default-src 'none'` + `script-src 'self'`,套在被
+ * ① **CSP 换成宽松的一份。** 应用那份是 `default-src 'none'`,套在被
  *    预览的页面上,它那些内联 `<script>`/`<style>` 一行都不会跑 —— 而比稿那批
  *    稿子全都带内联脚本。这正是 html-preview.ts 头上那个坑的 HTTP 版本:
  *    **dev 下因为放宽过看着是好的,打包之后才坏**。
@@ -290,11 +233,11 @@ function securityHeaders(origins: string[]): Record<string, string> {
  * ② **不发 `x-frame-options`。** 应用那份是 `DENY` —— 它和 `frame-ancestors` 是两套机制,
  *    一发出去连同源父页面都框不了。CSP 里给 `frame-ancestors 'self'` 才是那条有效的。
  *
- * ③ **CORP 必须是 `cross-origin`,不能是 `same-origin`。** 手机那边的 iframe 带
- *    `sandbox="allow-scripts"` 且**刻意不带 `allow-same-origin`**(带了的话页面里的脚本
- *    `localStorage.getItem` 一行就把长期令牌拿走了)—— 于是它跑在一个**不透明源**里,而
- *    `same-origin` 的 CORP 要求同源,不透明源不满足,页面里的 css/图/字体会被逐个拦掉。
- *    最坏的表现:主文档出来了、样式全没了,而 Network 面板里那些请求看着是成功的。
+ * ③ **CORP 是 `cross-origin`。** 被预览的页面按不透明源对待(它读不到任何令牌),`same-origin`
+ *    会把它的 css/图/字体逐个拦掉。
+ *
+ * ⚠️ iOS 端不直接吃这组头:它用自己的 scheme 装页面、自己拼响应头(`PreviewSchemeHandler`),
+ *    所以这里的 CSP **管不到手机上那张页** —— 那边不许联网由 `PreviewNetBlock.swift` 管。
  *
  * ④ **`no-store` 保留。** 同 html-preview.ts:手机上下拉刷新要能看到她刚改完的那一版。
  */
@@ -314,16 +257,6 @@ function previewHeaders(): Record<string, string> {
     'cross-origin-resource-policy': 'cross-origin',
     'cache-control': 'no-store'
   }
-}
-
-const MIME: Record<string, string> = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.webmanifest': 'application/manifest+json'
 }
 
 function send(res: ServerResponse, code: number, body: string | Buffer, headers: Record<string, string>): void {
@@ -377,223 +310,6 @@ function readBinaryBody(req: IncomingMessage, max: number): Promise<Buffer | nul
   })
 }
 
-/** 静态资源:限死在 `root`(手机网页的静态根)之内(同 fs-ipc 的围栏做法)。 */
-function staticFile(root: string, urlPath: string): { path: string; type: string } | null {
-  const rel = normalize(urlPath === '/' ? '/index.html' : urlPath).replace(/^(\.\.[/\\])+/, '')
-  const abs = join(root, rel)
-  if (abs !== root && !abs.startsWith(root + sep)) return null
-  if (!existsSync(abs)) return null
-  return { path: abs, type: MIME[extname(abs).toLowerCase()] ?? 'application/octet-stream' }
-}
-
-/**
- * 图标和 manifest 的缓存头 —— **只有这两类**从 `securityHeaders` 的 `no-store` 里放出来。
- *
- * 为什么放:`no-store` 的字面意思是"任何缓存都不许存下这份响应"。而"装到主屏"这件事,
- * iOS 恰恰是要把图标**存进书签库**(那就是一个 store)—— 装完之后网页早就关了,系统重画
- * 主屏时不会再回来取一次。`no-store` 会不会真的挡掉这一步,**我没有从 Mac 这边证到**
- * (真机上那个取图的动作不在 Safari 里,拿不到日志);但这个头对它们的安全收益是 **0** ——
- * 图标和 manifest 不含任何私密内容,能连上这个端口的人本来就能 GET 到,而对话里的图走的是
- * 上面 `/img/` 那条带鉴权的路、不经这儿。**零收益的头挡住了一件确实要"存"的事,就该去掉**,
- * 顺带省掉每次开页面重下 130KB 图标(隔着 ZeroTier 不便宜)。
- *
- * ⚠️ **只放 cache-control,不动 CORP/CSP 那几条。** 一度想把
- * `cross-origin-resource-policy` 也一起放开(万一是它挡的),但那是在没有判据的情况下削弱
- * 安全头 —— 和第五版那次"在拿不到确定判据的时刻做纠正动作"是同一个错。
- *
- * `max-age` 给 1 小时而不是 immutable:文件名没带内容哈希(`icon-192.png` 是固定名,
- * apple-touch-icon 的 `href` 也得是固定的),重做图标之后总得有个自己会过期的窗口。
- *
- * ── `assets/**` 那批(2026-08-23 加,起因是手机端要下 mermaid)────────────────────
- * 这儿原先写着"应用代码仍然走 no-store,不在这次的范围里"。手机端支持 mermaid 之后那句
- * 站不住了:一张流程图要拉 core + flowDiagram + layout + dagre ≈ 790kB,`no-store` 意味着
- * **每次开一个有图的页面都从头下一遍**(隔着 ZeroTier 是几十秒的事)。
- *
- * 放开的判据是 {@link HASHED}:文件名里带 vite 的内容哈希 ⇒ **内容一变文件名就变**,
- * 那份缓存永远不会"过期成错的",`immutable` 是它的字面真相而不是赌运气。
- * 反过来 `index.html` **必须留在 `no-store`** —— 它是唯一那个名字固定、内容会变的文件,
- * 新版本能不能顶掉旧的全靠它每次都重新取。哈希版本一旦缓存住 index.html,
- * 表现是"我明明重新构建了,手机上还是老界面",而且刷新也不管用。
- */
-const HASHED = /^\/assets\/(?:[\w.-]+\/)*[\w.-]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+$/i
-
-/**
- * ⚠️ **导出只为单测。** 这条判据要真跑一遍 HTTP 才验的话,得先在 `src/mobile/assets/` 底下
- * 造一个带哈希名的假文件(测试环境的静态根就是源码目录)—— 往源码树里写文件、还指望
- * afterAll 一定跑得到,比多导出一个纯函数糟得多。
- */
-export function staticCache(urlPath: string): Record<string, string> {
-  if (HASHED.test(urlPath)) return { 'cache-control': 'public, max-age=31536000, immutable' }
-  const ext = extname(urlPath).toLowerCase()
-  if (ext === '.png' || ext === '.webmanifest') return { 'cache-control': 'public, max-age=3600' }
-  return {}
-}
-
-/**
- * 这类扩展名值得压。**判据是扩展名不是 MIME**:`MIME` 表里认不出的一律
- * `application/octet-stream`,而那正是"不知道是什么"——不知道就别压。
- *
- * 名单里没有 `.png`(已经是压好的,再压一遍只会变大一点点、白烧一次 CPU)。
- */
-const GZIP_EXT = new Set(['.html', '.js', '.css', '.json', '.svg', '.webmanifest'])
-/** 比这还小的不压:gzip 头尾 + 一次 TLS 记录的开销,把它压成"更慢的同样大"。 */
-const GZIP_MIN = 2048
-
-const gzipAsync = promisify(gzip)
-
-/**
- * 压好的字节,键是 `路径:mtime:大小`。
- *
- * 为什么要缓存:mermaid 那个核心 chunk 是 683kB,压一次几十毫秒。**不缓存的代价不是慢,
- * 是每来一个请求就占一次 zlib 线程池**,而这是主进程 —— 手机连着的那条 WS 也在这儿。
- *
- * 键里带 mtime 和大小:重新构建之后旧条目自然失配(带哈希的文件本来就换了名字,但
- * `index.html` 这种固定名的也得跟着更新,少了 mtime 就会永远发旧的那份)。
- *
- * 满了逐出**最久没用过的**(P10,2026-10-30)。原先是满了整个 `clear()`,注释的理由是
- * 「真撑到上限说明连着重建了很多次,整盘丢掉重压比写一套 LRU 划算」—— 那条低估了 bundle
- * 的条数:out/mobile 里够格压的(GZIP_EXT 且 ≥ GZIP_MIN)实测 92 个,**重建一次**、手机把
- * 新旧两版各拉一遍就是 184 > 128,于是当前这版正在用的 92 份和旧版的一起被扔掉、全部重压。
- * 用 Map 的插入序做 LRU 只要几行,旧版的条目因为再也没人要,自然排在最前面先被逐出。
- * 另加一条总字节上限,防的是将来静态根里多出几个大文件把主进程内存撑起来。
- */
-const GZIP_CACHE_MAX = 128
-const GZIP_CACHE_MAX_BYTES = 32 * 1024 * 1024
-
-/**
- * 条数 + 总字节双上限的 LRU(Map 的迭代序就是"最近一次用"的序)。
- *
- * ⚠️ **导出只为单测** —— 走 HTTP 去撑满 128 条要先往静态根里造 129 个文件。
- */
-export class GzipLru {
-  private readonly m = new Map<string, Buffer>()
-  private total = 0
-  constructor(
-    private readonly maxEntries: number,
-    private readonly maxBytes: number
-  ) {}
-  get(key: string): Buffer | undefined {
-    const v = this.m.get(key)
-    if (v) {
-      // 碰一下就挪到末尾 = 标成"刚用过"。
-      this.m.delete(key)
-      this.m.set(key, v)
-    }
-    return v
-  }
-  set(key: string, value: Buffer): void {
-    const old = this.m.get(key)
-    if (old) {
-      this.total -= old.length
-      this.m.delete(key)
-    }
-    this.m.set(key, value)
-    this.total += value.length
-    // 至少留住刚放进去的这一条 —— 单个超过字节上限的文件也照发,只是不会挤掉别人之后还留不住。
-    while ((this.m.size > this.maxEntries || this.total > this.maxBytes) && this.m.size > 1) {
-      const first = this.m.entries().next().value
-      if (!first) break
-      this.m.delete(first[0])
-      this.total -= first[1].length
-    }
-  }
-  has(key: string): boolean {
-    return this.m.has(key)
-  }
-  get size(): number {
-    return this.m.size
-  }
-  get bytes(): number {
-    return this.total
-  }
-}
-
-let gzipCache = new GzipLru(GZIP_CACHE_MAX, GZIP_CACHE_MAX_BYTES)
-
-/** 单测用:让「压」那一支真的去读一次文件,而不是命中前面用例留下的缓存。 */
-export function __resetGzipCacheForTest(): void {
-  gzipCache = new GzipLru(GZIP_CACHE_MAX, GZIP_CACHE_MAX_BYTES)
-}
-
-/**
- * 发一份静态资源。**只有这一条路会 gzip** —— 别的响应都是几百字节的 JSON,压了是负收益。
- *
- * 异步(`promisify(gzip)` 走 zlib 的线程池)而不是 `gzipSync`:这是 Electron 的主进程,
- * 同步压 683kB 会把整个 UI 连同所有手机的 WS 一起卡住那几十毫秒。
- *
- * **永不抛** —— 调用方是 `server.on('request')` 里的同步分支,`void` 掉这个 Promise 之后
- * 一次 reject 就是 unhandledRejection(而这个模块整个是"用户打开开关才存在"的,崩在这儿
- * 只会表现成手机端某个文件偶尔取不到)。
- */
-async function sendStatic(
-  req: IncomingMessage,
-  res: ServerResponse,
-  file: { path: string; type: string },
-  urlPath: string,
-  H: Record<string, string>
-): Promise<void> {
-  const head: Record<string, string> = { ...H, 'content-type': file.type, ...staticCache(urlPath) }
-  try {
-    // 读文件一律异步(P10):主进程同步读一个 683kB 的 chunk,卡住的是整个 UI 加所有手机的 WS。
-    // 读完之后对面可能已经走了 —— `send` 之前的那道 writableEnded/destroyed 判据照样要过。
-    const gone = (): boolean => res.writableEnded || res.destroyed
-    if (!GZIP_EXT.has(extname(urlPath).toLowerCase())) {
-      const raw = await readFile(file.path)
-      if (gone()) return
-      send(res, 200, raw, head)
-      return
-    }
-    // ⚠️ 压不压是**按请求头分的岔**,所以任何中间缓存都必须按这个头分开存 ——
-    // 少了它,一个不认 gzip 的客户端可能拿到别人那份压过的字节(表现是一堆乱码)。
-    head['vary'] = 'accept-encoding'
-    const st = await stat(file.path)
-    if (st.size < GZIP_MIN || !/\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? ''))) {
-      const raw = await readFile(file.path)
-      if (gone()) return
-      send(res, 200, raw, head)
-      return
-    }
-    const key = `${file.path}:${st.mtimeMs}:${st.size}`
-    let buf = gzipCache.get(key)
-    if (!buf) {
-      buf = await gzipAsync(await readFile(file.path))
-      gzipCache.set(key, buf)
-    }
-    // 压完这一路是异步的,期间对面可能已经走了(手机切到后台就会断)。
-    if (gone()) return
-    send(res, 200, buf, { ...head, 'content-encoding': 'gzip' })
-  } catch {
-    if (res.writableEnded || res.destroyed) return
-    send(res, 500, '', H)
-  }
-}
-
-/** 第 3 期之前的占位页。也顺手证明"证书这一关过了" —— 手机上能看见它就说明 TLS 通了。 */
-function placeholderPage(): string {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Selena</title><style>
-:root{color-scheme:light dark}
-body{margin:0;min-height:100svh;display:grid;place-items:center;
-  font:16px/1.6 -apple-system,BlinkMacSystemFont,system-ui,"PingFang SC",sans-serif;
-  padding:max(24px,env(safe-area-inset-top)) 24px max(24px,env(safe-area-inset-bottom))}
-main{max-width:30em;text-align:center}
-h1{font-size:1.35rem;margin:0 0 .6em}
-p{margin:.5em 0;opacity:.75}
-code{font-size:.9em;opacity:.6}
-</style></head><body><main>
-<h1>连上了 ✓</h1>
-<p>证书和网络这一关已经通了。手机端界面还在做,做好之后打开这个地址就是它。</p>
-<p><code id="s"></code></p>
-</main><script src="./boot.js"></script></body></html>`
-}
-
-/** 占位页那一行诊断。**外链而不是 inline** —— CSP 里没有 'unsafe-inline'。 */
-function bootScript(): string {
-  return `document.getElementById('s').textContent =
-  '安全上下文 ' + (isSecureContext ? '✓（语音可用）' : '✗（语音起不来）') + ' · ' + location.host;`
-}
-
 export async function startRemoteServer(
   config: RemoteConfig,
   ifaces: NodeJS.Dict<Array<{ address: string; family: string; internal: boolean }>>,
@@ -602,7 +318,7 @@ export async function startRemoteServer(
   const { address, port } = config
   /**
    * **对外名字清单**,启动时算一次就固定(理由在 phone-net 的文件头):域名在前、本机地址在后。
-   * Host 白名单、Origin 白名单、CSP、二维码、证书 SAN 全部以它为准 —— 而 `address` 从这里
+   * Host 白名单、Origin 白名单、二维码、证书 SAN 全部以它为准 —— 而 `address` 从这里
    * 开始**只**用来决定 socket 绑在哪儿。这两件事在这一行分道。
    */
   const names = publicNames(address, config.hostnames, ifaces)
@@ -612,15 +328,6 @@ export async function startRemoteServer(
    * 手机的第一档 `hosts`,混进去中继就和直连同时起跑了。见 RemoteConfig.relayHosts。
    */
   const relays = config.relayHosts
-  /** 每个对外名字对应的 origin —— CSP 的 connect-src 要全覆盖,不能只放 primary。 */
-  const origins = [...names.map((n) => expectedOrigin(n, port)), ...relayOrigins(relays, port)]
-  /**
-   * 中继连接上的响应头只列中继自己的 origin。上面那份 `origins` 里是全部直连名字(ZT IP、局域网
-   * 域名)—— 中继单独签一张证书就是为了不把它们递给公网,不能在 CSP 里再原样还回去
-   * (2026-11-07 复核抓到:证书藏住了,随便一个 401 的响应头又把它们全列了出来)。
-   */
-  const relayOnlyOrigins = relayOrigins(relays, port)
-
   const fail = (state: RemoteRunState, message: string): ServerHandle => ({
     state,
     message,
@@ -662,9 +369,8 @@ export async function startRemoteServer(
   /**
    * 中继入口收窄(2026-11-07,RS-1 / Q1)。中继是一台按 SNI 分流的 L4 透传,把这个端口推上了
    * 公网 —— 于是"从中继进来的连接"要单独对待,两件事:
-   *  ① 握手时给另一张证书(SAN 只有中继域名),别把直连名字递给公网;
-   *  ② 只放行 {@link relayRouteAllowed} 那几条,`request` 和 `upgrade` 两处都判;
-   *  ③ 响应头里的 CSP 只列中继 origin(见 `relayOnlyOrigins`),被拒的那个 404 不带安全头。
+   *  ① 握手时给另一张证书(SAN 只有中继域名),别把直连名字递给公网(响应头里也不许出现它们);
+   *  ② 只放行 {@link relayRouteAllowed} 那几条,`request` 和 `upgrade` 两处都判;被拒的那个 404 不带安全头。
    * 判据是 SNI 不是 Host,理由和它依赖的中继机前提都在 {@link isRelayServername}。
    */
   const relayNames = relayCertNames(relays, port)
@@ -731,7 +437,7 @@ export async function startRemoteServer(
           const msg = wireJson({ t: 'ev', channel, payload, seq })
           for (const s of liveSockets.get(peerId) ?? []) if (s.readyState === s.OPEN) s.send(msg)
         },
-        // 一条都不活着了才算这个 peer 死了 —— 否则一台设备的某个标签页关掉,
+        // 一条都不活着了才算这个 peer 死了 —— 否则一台设备的某条旧连接断开,
         // 整台设备就被扇出摘掉。
         alive: () => [...(liveSockets.get(peerId) ?? [])].some((s) => s.readyState === s.OPEN)
       })
@@ -773,13 +479,12 @@ export async function startRemoteServer(
     const path = (req.url ?? '/').split('?')[0] ?? '/'
     // 中继上默认拒绝,放在**一切**之前(Host 白名单也在它后面)—— 以后加的新路由默认就不在中继上出现。
     // 回 404 不回 403:对公网那头,"这条路不存在"比"有这条路但不让你进"少说一句话。同一个理由,
-    // 这个 404 是**光的**,不带下面那套安全头:那套头的形状(CSP 指令集、openspeech、permissions-policy)
-    // 本身就认得出是谁,而一个空的 404 页面上没有任何东西要它们保护。
+    // 这个 404 是**光的**,不带下面那套安全头:那套头的形状本身就认得出是谁,而一个空的 404 页面上没有任何东西要它们保护。
     if (relay && !relayRouteAllowed(req.method, path)) {
       send(res, 404, '', {})
       return
     }
-    const H = securityHeaders(relay ? relayOnlyOrigins : origins)
+    const H = SECURITY_HEADERS
     // Host 白名单:防 DNS rebinding。放在路由和鉴权**之前**。
     if (!checkHostWithRelay(req.headers.host, names, relays, port)) {
       send(res, 403, '', H)
@@ -793,12 +498,10 @@ export async function startRemoteServer(
     }
 
     // ── 图片 ──────────────────────────────────────────────────────────────
-    // 对话里的图。**必须带 Authorization** —— 而 `<img src>` 设不了请求头,所以手机端是
-    // `fetch` 拿到之后转 blob URL(见 mobile/src/img.ts)。
+    // 对话里的图。**必须带 Authorization**(手机端见 ios 的 `RemoteClient`)。
     //
     // 为什么不走 WS:一张 300KB 的图 base64 之后 400KB,**超过 `MAX_WS_FRAME` 就会掐断
     // 整条连接**(不是丢一帧)—— 那比看不到图糟得多。
-    // 为什么不用作用域 cookie(计划里原本那条):blob 这条路不需要新的凭据面,少一处要吊销的东西。
     // ── 上传一张图 ────────────────────────────────────────────────────────
     // `POST /img`,body 就是**原始字节**,`content-type` 说它是什么。回一个 content-id,
     // 手机拿着这个 id 走 `chat.send` / `butler.send`(见 shared/remote.ts 上那两条 op)。
@@ -904,9 +607,9 @@ export async function startRemoteServer(
     }
 
     // ── 「我这张令牌还认不认」─────────────────────────────────────────────────
-    // 存在的**唯一**理由:WebSocket 握手被 401 拒掉时,浏览器里看到的是
-    // `CloseEvent{code:1006}` —— 和"网线断了""电脑睡了"一模一样,HTTP 状态码规范上就
-    // **不暴露给页面**。于是一台已经被吊销的手机会永远退避重连,屏幕上只写「断开了」。
+    // 存在的**唯一**理由:WebSocket 握手被 401 拒掉时,客户端看到的只是"没连上" ——
+    // 和"网线断了""电脑睡了"长得一样。于是一台已经被吊销的手机会永远退避重连,屏幕上
+    // 只写「断开了」。
     // 手机端拿这条路把那两件事分开:401 = 别再试了,回配对页;连不上 = 继续退避。
     //
     // 不额外限速:暴露面和 `/img/` 完全一样(一个 256 位随机令牌的 Bearer 校验),
@@ -926,7 +629,7 @@ export async function startRemoteServer(
       return
     }
 
-    // CA 证书下载。手机第一次来的时候证书还没被信任,Safari 会先弹警告页,点过去就能下。
+    // CA 证书下载。
     if (path === '/ca.crt') {
       send(res, 200, bundle.caPem, {
         ...H,
@@ -945,21 +648,6 @@ export async function startRemoteServer(
       return
     }
 
-    if (path === '/boot.js') {
-      send(res, 200, bootScript(), { ...H, 'content-type': 'text/javascript; charset=utf-8' })
-      return
-    }
-
-    const file = staticFile(deps.mobileDir ?? DEFAULT_MOBILE_DIR, path)
-    if (file) {
-      // `void`:`sendStatic` 自己吞掉所有异常(见它头上那段),这儿不需要 catch。
-      void sendStatic(req, res, file, path, H)
-      return
-    }
-    if (path === '/') {
-      send(res, 200, placeholderPage(), { ...H, 'content-type': 'text/html; charset=utf-8' })
-      return
-    }
     send(res, 404, '', H)
   })
 
@@ -1030,7 +718,7 @@ export async function startRemoteServer(
     if (!checkHostWithRelay(req.headers.host, names, relays, port)) return deny(403, 'Forbidden')
     if (!checkOriginWithRelay(req.headers.origin, names, relays, port)) return deny(403, 'Forbidden')
 
-    // 浏览器改不了 upgrade 的请求头,所以令牌走 subprotocol —— 它是**头**,不进 URL,
+    // 令牌走 subprotocol —— 它是**头**,不进 URL,
     // 也就不会落进任何反向代理的访问日志(query 参数那条路正是因此被否掉的)。
     const offered = String(req.headers['sec-websocket-protocol'] ?? '')
       .split(',')
@@ -1042,15 +730,15 @@ export async function startRemoteServer(
     wss.handleUpgrade(req, socket, head, (ws) => {
       const peerId = `r:${deviceId}`
       clients.set(ws, { ws, deviceId, peerId, alive: true })
-      // 协议级的 pong 是**网络栈**回的,不需要页面里的 JS 活着 —— 正好:我们要探的是
-      // "这条连接还通不通",不是"那个标签页醒着没有"。
+      // 协议级的 pong 由对端的 WebSocket 实现自动回,不需要业务代码参与 —— 正好:我们要探的是
+      // "这条连接还通不通",不是"那边界面在不在前台"。
       ws.on('pong', () => {
         const c = clients.get(ws)
         if (c) c.alive = true
       })
       deps.touchDevice(deviceId)
-      // ⚠️ peer 按**设备身份**登记(刷新页面不算换人),而一台设备可能同时有**好几条**连接
-      // (两个 Safari 标签页;e2e 里也会临时另开一条)。所以这里登记的是"这台设备"这个 peer,
+      // ⚠️ peer 按**设备身份**登记(重连不算换人),而一台设备可能同时有**好几条**连接
+      // (重连时新旧两条短暂重叠;e2e 里也会临时另开一条)。所以这里登记的是"这台设备"这个 peer,
       // 推送时**发给它当前所有活着的 socket**;摘除也只在最后一条断掉时才做。
       //
       // 原来是"一条连接一次 addPeer / 一次 removePeer",而 id 相同 ⇒ 后来的顶掉先来的、
@@ -1062,8 +750,7 @@ export async function startRemoteServer(
         if (ws.readyState === ws.OPEN) ws.send(wireJson(m))
       }
       // `hosts` 给原生客户端刷新它的候选地址名单(赛马用)—— 见 remote.ts 上 welcome 那段。
-      // 网页端拿到也用不了(它只连得上地址栏那一个 origin),无害。
-      // `relayHosts` 同理,原生端放进赛马第二档;**空数组也照发** —— 那是"中继被删了"的信号,
+      // `relayHosts` 同理,放进赛马第二档;**空数组也照发** —— 那是"中继被删了"的信号,
       // 不发的话手机上那份旧的永远清不掉。
       reply({ t: 'welcome', proto: REMOTE_PROTO, device: label, seq: deps.backlogSince(0).latest, hosts: names, relayHosts: relays })
 
@@ -1294,7 +981,7 @@ export async function startRemoteServer(
     state: 'running',
     url,
     lastIssue: () => lastIssue,
-    // ⚠️ 去重到**设备**,不是 socket。一台手机可能同时有好几条连接(两个 Safari 标签页;
+    // ⚠️ 去重到**设备**,不是 socket。一台手机可能同时有好几条连接(重连时新旧两条短暂重叠;
     // e2e 里也会临时另开一条),而界面上那句话是「几台手机连着」—— 拿 socket 数去回答它,
     // 一台手机就能显示成「手机 3」。
     connectedDevices: () => Array.from(new Set(Array.from(clients.values(), (c) => c.deviceId))),
@@ -1334,7 +1021,7 @@ export async function startRemoteServer(
       }
       wss.close()
       // ⚠️ `server.close()` 只是停止接受新连接,**会一直等已有连接自己结束**。
-      // 浏览器的 keep-alive 连接能挂 30 秒甚至更久 —— 那期间"关掉开关"看起来就是卡住,
+      // keep-alive 连接能挂 30 秒甚至更久 —— 那期间"关掉开关"看起来就是卡住,
       // 而端口还在。所以先把在场的连接全掐掉,再 close。
       server.closeAllConnections?.()
       const closed = new Promise<void>((resolve) => server.close(() => resolve()))

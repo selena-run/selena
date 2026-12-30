@@ -25,6 +25,9 @@ files:
   - out/**
   - resources/icon.*
   - package.json
+  # Electron 只有 glibc 版,musl 那份 claude 用不上。npm 版本不同,有时会两份都装(见 src/main/sdk-binary.ts),
+  # 不排掉的话 Linux 包白白大约 300MB。
+  - '!node_modules/@anthropic-ai/claude-agent-sdk-linux-*-musl/**'
   # P4-5(2026-09-06):这里以前有 6 行手工黑名单(monaco-editor/@xterm/@mdxeditor/
   # react-markdown/remark-gfm/github-markdown-css),排掉的理由是"只在渲染层用、已被
   # Vite 打进 out/renderer 的 chunk 里,再拷一份 node_modules 纯属浪费"。
@@ -85,11 +88,16 @@ extraResources:
       - distribution.json
   # 本项目自己的许可(Apache-2.0 第 4 条:再分发要附许可原文和 NOTICE)。落 Contents/Resources/ 根上;
   # Electron 自己的两份(LICENSE.electron.txt / LICENSES.chromium.html)electron-builder 本来就放。
-  # ⚠️ 依赖的许可汇总(渲染层打包剥掉了许可头)还没做,对外发安装包之前要补。
   - from: LICENSE
     to: LICENSE
   - from: NOTICE
     to: NOTICE
+  # 依赖的许可汇总。渲染层打包会剥掉许可头,所以另外收一份原文;scripts/package.sh 调
+  # scripts/gen-third-party-licenses.mjs 现生成。
+  - from: dist/licenses
+    to: .
+    filter:
+      - THIRD-PARTY-LICENSES.txt
 
 mac:
   category: public.app-category.developer-tools
@@ -106,14 +114,30 @@ mac:
   hardenedRuntime: false
   gatekeeperAssess: false
 
+# 下面三段的 target 是默认值(只出目录);对外的安装包由 scripts/package.sh --installer 在命令行上指定
+# nsis / AppImage / deb,打完改成固定文件名收进 dist/release/。
 win:
   icon: resources/icon.ico
   target: dir
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+
+# 默认那版 AppImage 要系统自带 libfuse2,Ubuntu 22.04 起已经不带了 —— 双击没反应(2026-12-30 在 26.04 上实测);
+# 而且它给应用固定加 --no-sandbox。1.0.3 自带运行时,只在系统真的用不了沙盒时才退到 --no-sandbox。
+toolsets:
+  appimage: 1.0.3
 
 linux:
   icon: resources/icon.png
   target: dir
   category: Development
+  maintainer: The Selena Authors
+  synopsis: AI 桌面工作台
+  # 不写的话用 package.json 的 description,应用启动器里会显示一串技术名词
+  description: 支持 AI 编程、日程管理和 AI 助理的桌面工作台
 
 dmg:
   artifactName: ${productName}-${version}-${arch}.dmg

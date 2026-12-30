@@ -2,12 +2,12 @@
 //
 // 这个文件守的是本项目**最核心的那一句承诺**:一个事件有多个出口,在任一出口回应一次,
 // 别处全部跟上。`ackEvent` 一次要做四件事,而它们散落在三个模块里 —— 漏掉任何一件都是
-// **静默**的,而且三条入口路(桌面横幅 / 🔔 里点那一行 / 手机推送)里只有一条坏,更难发现:
+// **静默**的,而且两条入口路(桌面横幅 / 🔔 里点那一行)里只有一条坏,更难发现:
 //
 //   漏 ① dismissBanner   → 通知中心里那张一直挂着,你还得去那儿再划一次
 //   漏 ② noteEventAcked  → 十分钟后同一件事又弹你一脸(「我知道了」之后还弹,最伤)
 //   漏 ③ ackAttention    → ✦ 秘书头像那个红点还亮着 —— 用户报的那个 bug 的原样
-//   漏 ④ notifyAck       → 🔔 列表里那条还是亮的(只有横幅/手机那两条路需要)
+//   漏 ④ notifyAck       → 🔔 列表里那条还是亮的(只有横幅那条路需要)
 //
 // 所以这里的断言几乎全是"这四件事**都**发生了、而且只发生该发生的那几件"。
 
@@ -41,7 +41,7 @@ describe('ackEvent:四件事一件都不能少', () => {
     ])
   })
 
-  it('★ echoToRenderer ⇒ 再加上回写 🔔(横幅点击、手机推送这两条路要它)', () => {
+  it('★ echoToRenderer ⇒ 再加上回写 🔔(横幅点击那条路要它)', () => {
     ackEvent('alarm:cpu-high', { echoToRenderer: true })
     expect(calls).toContain('notifyAck:alarm:cpu-high')
     expect(calls).toHaveLength(4)
@@ -61,9 +61,8 @@ describe('ackEvent:四件事一件都不能少', () => {
 })
 
 describe('ackEvent:脏 key 一律空转,不抛', () => {
-  // ★ 这条路上的 key 来自**网络那头**(手机的 notify.ack)和一条可能是旧版本写的通知 data。
-  //   抛出去的后果按入口路各不相同(WS 上一条错、click handler 里一条未捕获的 rejection),
-  //   都不是用户点一下通知该得到的东西。
+  // ★ 这条路上的 key 可能来自一条旧版本写的通知 data。抛出去就是 click handler 里一条未捕获的
+  //   rejection —— 不是用户点一下通知该得到的东西。
   it('空串 / 非字符串 ⇒ 什么都不做', () => {
     for (const bad of ['', null, undefined, 0, {}, []] as unknown[]) {
       expect(() => ackEvent(bad as string, { echoToRenderer: true })).not.toThrow()
@@ -121,21 +120,20 @@ describe('约定', () => {
     })
   }
 
-  // ★ 上面三条是"没人绕过",这条是"三条入口路真的都接上了"。少一条的表现是**那一条路上
-  //   点了没反应**,而另外两条好好的 —— 手动测很容易只测到好的那两条。
-  it('三条入口路(横幅点击 / 🔔 / 手机)都调到了 ackEvent', () => {
+  // ★ 上面三条是"没人绕过",这条是"两条入口路真的都接上了"。少一条的表现是**那一条路上
+  //   点了没反应**,而另外那条好好的 —— 手动测很容易只测到好的那条。
+  it('两条入口路(横幅点击 / 🔔)都调到了 ackEvent', () => {
     const by = new Map(files().map((f) => [f.name, f.src]))
     expect(by.get('notify.ts'), '桌面横幅点击').toMatch(/ackEvent\(/)
     expect(by.get('system-ipc.ts'), '🔔 里点那一行(notify:ack-here)').toMatch(/ackEvent\(/)
-    expect(by.get('phone-ops.ts'), '手机推送(远程 op notify.ack)').toMatch(/ackEvent\(/)
   })
 
   // ⚠️ notify → notify-ack → butler-attention → notify-event → notify 是个**环**。
-  //    顶层 import 的症状是整个 app 起不来、一行错都不打(同 push-stuck.ts 当年那笔)。
-  //    这两处必须是惰性 import,而且惰性写法看起来和普通调用一样,review 时最容易被放过。
-  it('★ 环上那两处必须惰性 import —— 顶层引会让 app 静默起不来', () => {
+  //    顶层 import 的症状是整个 app 起不来、一行错都不打。
+  //    这一处必须是惰性 import,而且惰性写法看起来和普通调用一样,review 时最容易被放过。
+  it('★ 环上那一处必须惰性 import —— 顶层引会让 app 静默起不来', () => {
     const by = new Map(files().map((f) => [f.name, f.src]))
-    for (const name of ['notify.ts', 'phone-ops.ts']) {
+    for (const name of ['notify.ts']) {
       expect(by.get(name), name).toMatch(/import\(['"]\.\/notify-ack['"]\)/)
       expect(by.get(name), `${name} 不许在顶层 import notify-ack`).not.toMatch(
         /^import .*from ['"]\.\/notify-ack['"]/m

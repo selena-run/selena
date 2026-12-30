@@ -25,7 +25,6 @@ import { COLIMA_HARNESS, COLIMA_NODE_CAPS } from './colima-manifest'
 import { createHeadlessSession } from './headless-query-driver'
 import { createNodeCodexSession } from './node-codex'
 import { createNodeCursorSession, nodeCursorStore } from './node-cursor'
-import { refreshClaudeLoginEnv } from './claude-login-env'
 import { engineEnv } from './engine-env'
 import { settleResume } from '../../resume-owner'
 
@@ -36,10 +35,7 @@ export { COLIMA_HARNESS, COLIMA_NODE_CAPS }
 type OpenSession = (config: SessionConfig, handlers: SessionHandlers) => AgentSession
 
 const SESSIONS: Partial<Record<HarnessRuntime, OpenSession>> = {
-  'claude-code': (config, handlers) => {
-    refreshClaudeLoginEnv() // 人可能在节点起来之后才登录,见那边的文件头
-    return createHeadlessSession(config, handlers)
-  },
+  'claude-code': createHeadlessSession,
   codex: createNodeCodexSession,
   cursor: createNodeCursorSession
 }

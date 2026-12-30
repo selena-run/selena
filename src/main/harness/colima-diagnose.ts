@@ -10,16 +10,14 @@
 
 import {
   BUNDLE,
-  MIN_OAUTH_TOKEN_BYTES,
+  MIN_CREDENTIALS_BYTES,
   VM_CREDENTIALS_JSON,
-  VM_OAUTH_TOKEN,
   type ColimaTarget
 } from './colima-ssh'
 
 // ── A2:VM 内 Claude 凭证自检 ──────────────────────────────────────────────────
 //
-// 为什么要专门探一次:远端启动命令里那句注入 `CLAUDE_CODE_OAUTH_TOKEN` 的 `if`
-// 在两个文件都不在时**不会让启动失败** —— 变量压根没被 export,节点照样起、`/health` 照样 200、
+// 为什么要专门探一次:VM 里没登 Claude **不会让启动失败** —— 节点照样起、`/health` 照样 200、
 // 隧道照样通。坏就坏在这之后:每一轮 `query()` 都在 VM 里认证失败,而失败原因要穿过
 // ssh → ws → 翻译层才到用户眼前,那时它早已面目全非(H4e 就是这么找了半天)。
 // 所以在**连上去之前**问一句,拿不到就当场停下并说清楚该去 VM 里干什么。
@@ -28,40 +26,29 @@ import {
 //    同一台 VM 上的 Codex、文件树、Git 都不靠这份登录。
 
 /**
- * 探 VM 内凭据的 shell 命令。输出**只有一行**,五种形态:
+ * 探 VM 内凭据的 shell 命令。输出**只有一行**,三种形态:
  *
  * | 输出            | 含义                                                    |
  * |-----------------|---------------------------------------------------------|
  * | `login <字节>`  | `.credentials.json` 有内容 —— `claude auth login` 登过,会自动续期 |
- * | `token <字节>`  | 只有老的 `.oauth-token` —— 能用,但到期不会自己续          |
  * | `empty-login`   | `.credentials.json` 在但零字节(上次授权没走完)          |
- * | `empty`         | `.oauth-token` 在但零字节                                |
- * | `missing`       | 两个都不在                                                |
+ * | `missing`       | 不在                                                    |
  *
- * ★ 这个 if/elif 的顺序**就是优先级**,必须和 `buildRemoteNodeCommand` 里那个
- *   「`.credentials.json` 在就一个字节 env 都不注入」的 `if` **同向** —— 否则探针说"没问题"
- *   而启动命令走的是另一条路,自检就成了摆设。
- *
- * 刻意**不回显文件内容**,也不跑 `claude auth status`:
- *  · 内容是凭据,一旦进 stdout 就会落进日志/终端回滚缓冲;字节数够判空、且泄露不了什么。
- *  · `claude auth status` 需要先把 env 摆对(裸跑一律回 `loggedIn:false`,实测),用它判等于
- *    在探自己有没有把 env 拼对,答非所问。
+ * 刻意**不回显文件内容**:那是凭据,一旦进 stdout 就会落进日志/终端回滚缓冲;字节数够判空、且泄露不了什么。
  */
-export function buildCredentialProbeCommand(opts?: { credentialsPath?: string; tokenPath?: string }): string {
-  const { credentialsPath = VM_CREDENTIALS_JSON, tokenPath = VM_OAUTH_TOKEN } = opts ?? {}
+export function buildCredentialProbeCommand(opts?: { credentialsPath?: string }): string {
+  const { credentialsPath = VM_CREDENTIALS_JSON } = opts ?? {}
   return (
-    `c=${credentialsPath}; t=${tokenPath}; ` +
+    `c=${credentialsPath}; ` +
     `if [ -s "$c" ]; then echo "login $(wc -c < "$c" | tr -d " ")"; ` +
     `elif [ -f "$c" ]; then echo empty-login; ` +
-    `elif [ -s "$t" ]; then echo "token $(wc -c < "$t" | tr -d " ")"; ` +
-    `elif [ -f "$t" ]; then echo empty; ` +
     `else echo missing; fi`
   )
 }
 
 export interface CredentialProbe {
-  kind: 'login' | 'token' | 'empty-login' | 'empty' | 'missing' | 'unknown'
-  /** 文件字节数;只有 `login`/`token` 有值。 */
+  kind: 'login' | 'empty-login' | 'missing' | 'unknown'
+  /** 文件字节数;只有 `login` 有值。 */
   bytes: number | null
   /** 探针那一行的原文(`unknown` 时截到 60 字,拿来给人看)。 */
   raw: string
@@ -70,9 +57,9 @@ export interface CredentialProbe {
 /** 把探针那一行解成结构。解析和判断分开:向导要拿 kind 显示"登过没",启动闸只要"行不行"。 */
 export function parseCredentialProbe(raw: string): CredentialProbe {
   const line = raw.trim().split('\n').pop()?.trim() ?? ''
-  const m = /^(login|token)\s+(\d+)$/.exec(line)
-  if (m) return { kind: m[1] as 'login' | 'token', bytes: Number(m[2]), raw: line }
-  if (line === 'empty-login' || line === 'empty' || line === 'missing') return { kind: line, bytes: null, raw: line }
+  const m = /^login\s+(\d+)$/.exec(line)
+  if (m) return { kind: 'login', bytes: Number(m[1]), raw: line }
+  if (line === 'empty-login' || line === 'missing') return { kind: line, bytes: null, raw: line }
   return { kind: 'unknown', bytes: null, raw: line.slice(0, 60) }
 }
 
@@ -91,12 +78,10 @@ export function describeCredentialProbe(raw: string, target: Pick<ColimaTarget, 
   const fix = `跑一遍这台的向导第 ④ 步「VM 里登录 Claude」。手工:ssh -tt -F ${target.sshConfig} ${target.host} 然后 claude auth login --claudeai`
   if (p.kind === 'missing') return `这台执行节点上没有 Claude 凭据。${fix}`
   if (p.kind === 'empty-login') return `这台的 ~/.claude/.credentials.json 是空文件(上次授权没走完)。${fix}`
-  if (p.kind === 'empty') return `这台的 ~/.claude/.oauth-token 是空文件。${fix}`
   // 只说「这条没连」,不说节点没起:同一台 VM 上别的引擎记录可能正连着它。
   if (p.kind === 'unknown') return `问不出这台有没有 Claude 凭据(探针回了「${p.raw}」)—— 这条没连。`
-  if ((p.bytes ?? 0) < MIN_OAUTH_TOKEN_BYTES) {
-    const what = p.kind === 'login' ? '.credentials.json' : '.oauth-token'
-    return `这台的 ${what} 只有 ${p.bytes} 字节,不像真凭据(正常上百)。${fix}`
+  if ((p.bytes ?? 0) < MIN_CREDENTIALS_BYTES) {
+    return `这台的 .credentials.json 只有 ${p.bytes} 字节,不像真凭据(正常上百)。${fix}`
   }
   return null
 }

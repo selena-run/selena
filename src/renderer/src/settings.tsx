@@ -896,7 +896,7 @@ export function SettingsView({
               <span className="settings__about-sub">{chatelaineTagline(myName)}</span>
             </div>
             <span className="settings__hint">
-              你自己的开发 + 工作管家:左边和 AI 一起写代码、排查问题,右边是代码、Git 与预览;还有一位助理替你盯着待办、会议,以及你用插件接进来的消息和告警。
+              AI 桌面工作台。默认用 Claude Code,也可换成 Codex。对话、编辑器、Git、终端和预览在一个窗口里,另有助理管待办和提醒。
             </span>
             <div className="settings__powered">Powered by {creatableRuntimes().map(engineLabel).join(' · ')}</div>
             <span className="settings__hint">

@@ -184,7 +184,7 @@ export const CLIPPED_TAIL = '\n\n⋯ 这条太长,手机这儿截断了 —— �
  *    重画的代价只跟"这一帧变了几行"有关,才腾出空间把这个数抬上来。
  *    **别在没有 syncRows 的地方照抄这个数。**
  *
- * 用户 2026-08-13 报的是"PWA 上翻不到出问题时的记录":一段 4300 条的对话只给最后 200 条
+ * 用户 2026-08-13 报的是"手机上翻不到出问题时的记录":一段 4300 条的对话只给最后 200 条
  * (4.7%)。800 条仍然只是一小截 —— 真要翻到几千条之前,得给 `chat.open` 加游标分页。
  */
 export const MAX_LINES = 800
@@ -332,9 +332,8 @@ export function diffFullFromHunks(raw: unknown): string {
  * ⚠️ 这里原来是 8,理由写的是"手机上再多也读不完"。那是错的:砍掉的不只是看不完的那几行,
  *    连**总数**一起砍了 —— 渲染层的 `done/total` 是在截断后的数组上算的,于是一份
  *    22 条做完 21 条的清单在手机上印成「8/8」(用户 2026-08-13 报的:电脑端 21/22,
- *    PWA 8/8)。一个骗人的进度比一份长清单坏得多。
- *    读不完是**显示**的问题,交给手机端折叠(chat-view.ts 的 todosHtml:摊前 8 条,
- *    剩下的点一下看全);数据这一层给全的。
+ *    手机 8/8)。一个骗人的进度比一份长清单坏得多。
+ *    读不完是**显示**的问题,交给手机端折叠;数据这一层给全的。
  */
 const MAX_TODOS = 200
 
@@ -535,8 +534,8 @@ export function pushEvent(lines: Line[], ev: Record<string, unknown>, maxLines: 
     case 'notice': {
       // 先给还在流的正文封口 —— 桌面端的 'notice' 分支头一件事也是 `sealStreaming`
       // (chat-log.ts:731):时间线上插进来一句系统的话,就说明上一条正文到此为止了。
-      // ⚠️ 不封口的代价不只是多一个「正在跑」的样式:`live` 的行**不走 markdown**
-      //    (chat-view.ts:377)。断流那一路(assistant 的 `<synthetic>` 报错占位改走 notice
+      // ⚠️ 不封口的代价不只是多一个「正在跑」的样式:`live` 的行**不走 markdown**。
+      //    断流那一路(assistant 的 `<synthetic>` 报错占位改走 notice
       //    之后,见 agent-translate 那段注释)正文会一直停在 live 上,于是她写的表格和代码块
       //    永远以裸文本留在手机上。
       // 只封 `her`:`think` 那行的收尾归 thinking-stop(它会把「思考中…」换成「思考完了」),

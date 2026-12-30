@@ -5,8 +5,7 @@
 // phone-server.ts 刻意不 import electron(依赖全注入)就是为了让这件事只花几行。
 
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
-import { gunzipSync } from 'node:zlib'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import https from 'node:https'
@@ -18,14 +17,7 @@ import type { TLSSocket } from 'node:tls'
 import { caFingerprint, ensureCert, ensureRelayLeaf } from './phone-cert'
 import { hashToken } from './phone-auth'
 import { OpRefusal } from './phone-op-error'
-import { GzipLru, __resetGzipCacheForTest, startRemoteServer, staticCache, type RemoteDeps, type ServerHandle } from './phone-server'
-import * as fsMod from 'node:fs'
-
-// 透传的 readFileSync —— 只为数「发静态文件有没有在主线程上同步读」(P10)。
-vi.mock('node:fs', async (importOriginal) => {
-  const real = await importOriginal<typeof import('node:fs')>()
-  return { ...real, readFileSync: vi.fn(real.readFileSync) }
-})
+import { startRemoteServer, type RemoteDeps, type ServerHandle } from './phone-server'
 import { MAX_VOICE_BYTES, MAX_WS_FRAME, VOICE_FRAME_BYTES, type RemoteDevice } from '../shared/remote'
 
 const ADDR = '127.0.0.1'
@@ -99,31 +91,6 @@ function connect(token: string | null): Promise<string> {
     ws.on('unexpected-response', (_q, res) => done(`http-${res.statusCode}`))
     ws.on('error', (e) => done(`err-${(e as NodeJS.ErrnoException).code ?? e.message}`))
     setTimeout(() => done('timeout'), 4000)
-  })
-}
-
-/**
- * 拿**原始字节**取一份静态资源 —— gzip 那几条只能这么测。
- *
- * 不复用上面的 `req`:它是 `s += d`,把 Buffer 按 utf8 拼起来。压过的字节里全是非法序列,
- * 那一步会静静地换成 U+FFFD,再解压就报 "incorrect header check" —— 报错指向 zlib,
- * 而真正的错在测试自己的收字节那一行。
- */
-function raw(
-  path: string,
-  headers: Record<string, string> = {}
-): Promise<{ code: number; body: Buffer; headers: Record<string, string | string[] | undefined> }> {
-  return new Promise((resolve, reject) => {
-    const r = https.request(
-      { host: ADDR, servername: '', port: PORT, path, ca, headers: { host: `${ADDR}:${PORT}`, ...headers } },
-      (res) => {
-        const chunks: Buffer[] = []
-        res.on('data', (d: Buffer) => chunks.push(d))
-        res.on('end', () => resolve({ code: res.statusCode ?? 0, body: Buffer.concat(chunks), headers: res.headers }))
-      }
-    )
-    r.on('error', reject)
-    r.end()
   })
 }
 
@@ -208,22 +175,15 @@ describe('HTTP 表面', () => {
     expect(r.body).not.toMatch(/selena|version/i)
   })
 
-  it('CSP 响应头在,且不含 unsafe-inline / 通配 ws:', async () => {
+  it('CSP 响应头在,而且什么都不放行', async () => {
     const r = await new Promise<Record<string, unknown>>((res) => {
       https.get({ host: ADDR, port: PORT, path: '/health', ca }, (x) => res(x.headers as Record<string, unknown>))
     })
     const csp = String(r['content-security-policy'])
-    expect(csp).toContain("script-src 'self'")
+    // 这里不发网页:除了 `default-src 'none'` 那一套收紧,策略里不该放行任何东西。
+    expect(csp).toContain("default-src 'none'")
     expect(csp).toContain("frame-ancestors 'none'")
-    expect(csp).not.toContain('unsafe-inline;')
-    expect(csp).not.toMatch(/connect-src[^;]*\bws:\s/)
-    // 手机直连火山识别语音要放行这一个 host。**只这一个** —— 这是整份策略里唯一一处出网,
-    // 写宽了(比如 https:)就等于把"这个页面能往哪儿发数据"交给以后的自己去猜。
-    const connect = /connect-src ([^;]*)/.exec(csp)?.[1] ?? ''
-    expect(connect).toContain('https://openspeech.bytedance.com')
-    expect(connect.match(/https:\/\/\S+/g) ?? [], '除了火山不该有别的 https 出口').toEqual([
-      'https://openspeech.bytedance.com'
-    ])
+    expect(csp).not.toMatch(/script-src|connect-src|unsafe-inline|https:|wss:/)
     expect(r['x-content-type-options']).toBe('nosniff')
     // 结构性防 CSRF:一个 cookie 都不发。
     expect(r['set-cookie']).toBeUndefined()
@@ -244,20 +204,21 @@ describe('HTTP 表面', () => {
   })
 
   // ★ 中继是 L4 透传:手机拨的是 `relay:443`,到这儿 Host 头原样是那一串。认它,但只认逐字那一串。
-  it('中继的 Host 头放行,CSP 里也有它', async () => {
+  it('中继的 Host 头放行', async () => {
     expect((await req('/health', { host: RELAY })).code).toBe(200)
     expect((await req('/health', { host: 'relay.test.cn' })).code).toBe(200) // 443 省端口
     for (const bad of [`relay.test.cn:${PORT}`, 'relay.test.cn.evil.com:443', 'x.relay.test.cn:443']) {
       expect((await req('/health', { host: bad })).code).toBe(403)
     }
-    const r = await new Promise<Record<string, unknown>>((res) => {
-      https.get({ host: ADDR, port: PORT, path: '/health', ca }, (x) => res(x.headers as Record<string, unknown>))
-    })
-    expect(String(r['content-security-policy'])).toContain('wss://relay.test.cn:443')
   })
 
-  it('没有的路径 404', async () => {
-    expect((await req('/nope')).code).toBe(404)
+  // 这里不发网页:`/` 和看着像静态文件的路径都是一个空的 404,不提示"这是一台什么机器"。
+  it('没有的路径一律 404,包括 `/` 和静态文件样子的', async () => {
+    for (const p of ['/nope', '/', '/index.html', '/assets/x.js', '/../package.json']) {
+      const r = await req(p)
+      expect(r.code, p).toBe(404)
+      expect(r.body, p).toBe('')
+    }
   })
 })
 
@@ -311,9 +272,9 @@ describe('中继入口收窄(按 SNI)', () => {
     expect(directSan.san).not.toContain(RELAY_HOST)
   })
 
-  it('不鉴权的、配对的、PWA 的路由在中继上一律 404 —— Host 写成直连名字也一样', async () => {
+  it('不鉴权的、配对的、不存在的路由在中继上一律 404 —— Host 写成直连名字也一样', async () => {
     for (const host of [`${ADDR}:${PORT}`, RELAY]) {
-      for (const p of ['/health', '/ca.crt', '/', '/boot.js', '/index.html', '/nope']) {
+      for (const p of ['/health', '/ca.crt', '/', '/index.html', '/nope']) {
         expect((await relay(p, { host })).code, `${host} ${p}`).toBe(404)
       }
     }
@@ -369,9 +330,9 @@ describe('中继入口收窄(按 SNI)', () => {
     expect(await ws(null)).toBe('http-401')
   })
 
-  // 证书藏住了直连名字,响应头不能再还回去。三档都钉:被闸拒的 404、放行路由上的 401/200、Host 不对的 403 ——
-  // 而且对照组(直连)确实带着直连名字,证明这条断言不是因为 CSP 里压根没名字才绿的。
-  it('中继上的响应头里没有直连名字:被拒的 404 不带安全头,其余的 CSP 只列中继', async () => {
+  // 证书藏住了直连名字,响应头不能再还回去。三档都钉:被闸拒的 404、放行路由上的 401/200、Host 不对的 403。
+  // 直连那条也一样不带 —— 头是一份常量,里面没有任何名字。
+  it('响应头里没有对外名字;中继上被拒的 404 连安全头都不带', async () => {
     const all = (h: import('node:http').IncomingHttpHeaders): string => JSON.stringify(h)
     const denied = await relay('/health')
     expect(denied.code).toBe(404)
@@ -383,11 +344,13 @@ describe('中继入口收窄(按 SNI)', () => {
       await relay('/auth/check', { host: 'evil.example:443' })
     ]) {
       expect([401, 200, 403]).toContain(r.code)
-      expect(r.headers['content-security-policy'], String(r.code)).toContain(`wss://${RELAY}`)
+      expect(r.headers['content-security-policy'], String(r.code)).toBeDefined()
       expect(all(r.headers), String(r.code)).not.toContain(ADDR)
     }
     const direct = await tls('localhost', '/health')
-    expect(direct.headers['content-security-policy']).toContain(`wss://${ADDR}:${PORT}`)
+    expect(direct.code).toBe(200)
+    expect(all(direct.headers)).not.toContain(ADDR)
+    expect(all(direct.headers)).not.toContain(RELAY_HOST)
   })
 
   it('直连 SNI 不受影响:同样这几条直连上照旧(/health、/ca.crt 200)', async () => {
@@ -533,9 +496,8 @@ describe('HTML 预览', () => {
     expect(r.headers['x-frame-options']).toBeUndefined()
   })
 
-  // ★ iframe 是 `sandbox="allow-scripts"` 且不带 allow-same-origin(否则页面里的脚本能读走
-  //   localStorage 里的长期令牌)⇒ 它跑在**不透明源**里 ⇒ `CORP: same-origin` 会把它的
-  //   css/图/字体逐个拦掉,而那些请求在 Network 里看着是成功的。
+  // ★ 被预览的页面跑在**不透明源**里 ⇒ `CORP: same-origin` 会把它的 css/图/字体逐个拦掉,
+  //   而那些请求看着是成功的。
   it('子资源取得到:CORP 是 cross-origin', async () => {
     expect((await req(url)).headers['cross-origin-resource-policy']).toBe('cross-origin')
   })
@@ -549,7 +511,7 @@ describe('HTML 预览', () => {
     expect(csp).toContain("connect-src 'none'")
   })
 
-  // 预览是"看"。别的动词一律 405 —— 而且不能让它掉进后面的静态资源分支。
+  // 预览是"看"。别的动词一律 405 —— 而且不能让它掉进后面的 404。
   it('只认 GET/HEAD', async () => {
     expect((await req(url, { method: 'POST' })).code).toBe(405)
     expect((await req(url, { method: 'DELETE' })).code).toBe(405)
@@ -562,155 +524,7 @@ describe('HTML 预览', () => {
   })
 })
 
-// ★ 静态资源的传输。起因是手机端支持了 mermaid:一张流程图要拉 790kB 的 chunk,
-//   而这台服务器此前**既不压也不许缓存**(见 phone-server.ts 的 `staticCache` 注释)。
-//   隔着 ZeroTier,这两条各自都是"每次开有图的页面等几十秒"。
-//
-//   ⚠️ 测试环境里的静态根是 `src/mobile/`(DEFAULT_MOBILE_DIR = `__dirname/../mobile`,这些用例不传 mobileDir),
-//      不是构建产物 out/mobile —— 所以下面拿的是源码目录里那几个真文件。
-describe('静态资源:gzip 与缓存', () => {
-  // 111KB 的 CSS,压缩比看得见;真产物里对应的是那个 683kB 的 mermaid 核心 chunk。
-  const CSS = '/src/style.css'
-
-  it('认 gzip 的客户端拿到压过的字节,解出来和文件逐字一样', async () => {
-    const r = await raw(CSS, { 'accept-encoding': 'gzip, deflate, br' })
-    expect(r.code).toBe(200)
-    expect(r.headers['content-encoding']).toBe('gzip')
-    // 逐字相等 —— "压坏了"这种错在浏览器里只表现成一片空白样式,回不到这一行。
-    const want = readFileSync(join(__dirname, '../mobile/src/style.css'))
-    expect(gunzipSync(r.body).equals(want)).toBe(true)
-    // 真的省下了东西才算数(不然这条测试只是在证明"gzip 这个函数存在")。
-    expect(r.body.length).toBeLessThan(want.length / 2)
-  })
-
-  // ⚠️ 少了 vary,一个不认 gzip 的客户端可能从中间缓存里拿到别人那份压过的字节 ——
-  //    表现是满屏乱码,而且只在有代理的网络上复现。
-  it('压过的响应带 vary: accept-encoding', async () => {
-    expect(String((await raw(CSS, { 'accept-encoding': 'gzip' })).headers['vary'])).toBe('accept-encoding')
-    // 没压的那次也要带:分岔是按请求头分的,和这一次压没压无关。
-    expect(String((await raw(CSS, { 'accept-encoding': 'identity' })).headers['vary'])).toBe('accept-encoding')
-  })
-
-  it('不认 gzip 的客户端拿到原样字节', async () => {
-    const r = await raw(CSS, { 'accept-encoding': 'identity' })
-    expect(r.headers['content-encoding']).toBeUndefined()
-    expect(r.body.equals(readFileSync(join(__dirname, '../mobile/src/style.css')))).toBe(true)
-  })
-
-  // 646 字节的 manifest:压完省不下一个 TLS 记录,却要烧一次 CPU。
-  it('太小的不压', async () => {
-    const r = await raw('/public/manifest.webmanifest', { 'accept-encoding': 'gzip' })
-    expect(r.code).toBe(200)
-    expect(r.headers['content-encoding']).toBeUndefined()
-  })
-
-  // PNG 已经是压好的,再压一遍只会变大一点点。
-  it('图片不压,也不必分岔', async () => {
-    const r = await raw('/public/icon-192.png', { 'accept-encoding': 'gzip' })
-    expect(r.code).toBe(200)
-    expect(r.headers['content-encoding']).toBeUndefined()
-    expect(r.headers['vary']).toBeUndefined()
-    expect(r.headers['cache-control']).toBe('public, max-age=3600')
-  })
-
-  // 反复压同一个 683kB 的 chunk 会一直占 zlib 的线程池,而这是主进程 —— 手机那条 WS 也在
-  // 这儿。缓存命中的判据只能是"第二次拿到的字节和第一次一模一样"(没有别的可观测面)。
-  it('压过的结果会被重用', async () => {
-    const a = await raw(CSS, { 'accept-encoding': 'gzip' })
-    const b = await raw(CSS, { 'accept-encoding': 'gzip' })
-    expect(b.body.equals(a.body)).toBe(true)
-  })
-
-  // P10:三条分岔(不压 / 太小或不认 gzip / 压)都不许在主线程上同步读文件。
-  it('★ 发静态文件不走 readFileSync(三条分岔都算)', async () => {
-    // 先清缓存:不清的话「压」那一支命中前面用例的缓存、根本不读文件,这条就测不到它。
-    __resetGzipCacheForTest()
-    const spy = vi.mocked(fsMod.readFileSync)
-    spy.mockClear()
-    expect((await raw(CSS, { 'accept-encoding': 'gzip' })).code).toBe(200)
-    expect((await raw(CSS, { 'accept-encoding': 'identity' })).code).toBe(200)
-    expect((await raw('/public/icon-192.png', {})).code).toBe(200)
-    const staticReads = spy.mock.calls.filter((c) => /[\\/]mobile[\\/]/.test(String(c[0])))
-    expect(staticReads).toEqual([])
-  })
-
-  // P10:原先满了就整个 clear() —— 重建一次、新旧两版各拉一遍(实测够格的 92 个 ×2 > 128)
-  // 就会把当前这版正在用的那批一起扔掉。
-  describe('gzip 缓存逐出最久没用过的,而不是整个清空', () => {
-    const b = (n: number): Buffer => Buffer.alloc(n, 1)
-
-    it('★ 条数满了:扔最久没碰过的那一条,刚用过的留下', () => {
-      const c = new GzipLru(3, 1 << 30)
-      c.set('a', b(1))
-      c.set('b', b(1))
-      c.set('c', b(1))
-      c.get('a') // a 刚用过 ⇒ 最旧的变成 b
-      c.set('d', b(1))
-      expect(c.size).toBe(3)
-      expect(c.has('a')).toBe(true)
-      expect(c.has('b')).toBe(false)
-      expect(c.has('c')).toBe(true)
-      expect(c.has('d')).toBe(true)
-    })
-
-    it('总字节超了也按同一个序逐出;单条超限的照留(只是挤不进别人)', () => {
-      const c = new GzipLru(100, 10)
-      c.set('a', b(4))
-      c.set('b', b(4))
-      c.set('c', b(4)) // 12 > 10 ⇒ 扔 a
-      expect(c.has('a')).toBe(false)
-      expect(c.bytes).toBe(8)
-      c.set('huge', b(50))
-      expect(c.size).toBe(1)
-      expect(c.has('huge')).toBe(true)
-      expect(c.bytes).toBe(50)
-    })
-
-    it('同一个键重放不重复计字节', () => {
-      const c = new GzipLru(10, 100)
-      c.set('a', b(30))
-      c.set('a', b(20))
-      expect(c.bytes).toBe(20)
-      expect(c.size).toBe(1)
-    })
-  })
-
-  // ★ 缓存头。纯函数直接测(phone-server.ts 里那段注释解释了为什么导出它)。
-  describe('cache-control', () => {
-    it('带内容哈希的构建产物 → immutable', () => {
-      // 内容一变文件名就变,所以"永久"是字面真相,不是赌运气。
-      expect(staticCache('/assets/index-BGSC_Q0H.js')['cache-control']).toBe('public, max-age=31536000, immutable')
-      expect(staticCache('/assets/index-1VPyVodS.css')['cache-control']).toBe('public, max-age=31536000, immutable')
-      // mermaid 那批按需 chunk 在子目录里,名字里还多一段 rollup 自己的后缀。
-      expect(staticCache('/assets/vendor/flowDiagram-4HSFHLVR-CaVFEMOx.js')['cache-control']).toBe(
-        'public, max-age=31536000, immutable'
-      )
-    })
-
-    // ⚠️ 这一条是整节里最要紧的:index.html 是唯一那个名字固定、内容会变的文件。
-    //    把它缓存住的表现是"我明明重新构建了,手机上还是老界面",刷新也不管用。
-    it('index.html 一个字节都不许缓存', async () => {
-      expect(staticCache('/index.html')['cache-control']).toBeUndefined()
-      expect((await raw('/index.html')).headers['cache-control']).toBe('no-store')
-      expect((await raw('/')).headers['cache-control']).toBe('no-store')
-    })
-
-    it('名字里没有哈希的就不敢当 immutable', () => {
-      expect(staticCache('/assets/index.js')['cache-control']).toBeUndefined()
-      // 哈希得是 8 位的那种;`-v2` 这类人手写的后缀不算。
-      expect(staticCache('/assets/index-v2.js')['cache-control']).toBeUndefined()
-      // 只有 assets/ 底下的才是 vite 出的产物;别处同名不作数。
-      expect(staticCache('/src/index-BGSC_Q0H.js')['cache-control']).toBeUndefined()
-    })
-
-    it('图标和 manifest 还是那一小时', () => {
-      expect(staticCache('/icon-192.png')['cache-control']).toBe('public, max-age=3600')
-      expect(staticCache('/manifest.webmanifest')['cache-control']).toBe('public, max-age=3600')
-    })
-  })
-})
-
-// ★ 手机端拿这条路把「网断了」和「我被吊销了」分开 —— WS 握手的 401 在浏览器里只是 1006,
+// ★ 手机端拿这条路把「网断了」和「我被吊销了」分开 —— WS 握手的 401 在客户端那边只是一次连接失败,
 //   没有它,一台已经被吊销的手机会永远退避重连、屏幕上一句「断开了」。
 describe('/auth/check(令牌还认不认)', () => {
   let token = ''

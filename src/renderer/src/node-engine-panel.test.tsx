@@ -49,7 +49,7 @@ const api = {
     update: vi.fn(async (_id: string, _p: HarnessPatch) => ({ ok: true, harnesses })),
     remove: vi.fn(),
     onProvisionLog: () => () => {},
-    provisionAuthCancel: vi.fn(),
+    provisionAuthCommand: vi.fn(async () => ''),
     versionCheck,
     versionUpstream: vi.fn(async () => ({ harnessId: 'colima', verdict: { kind: 'unknown' as const, why: '测试桩' }, upstream: null })),
     nodeEngine,

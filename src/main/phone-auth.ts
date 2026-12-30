@@ -10,7 +10,7 @@
 // ⚠️ 配了中继(`relayHosts`,2026-11-03 起)之后这层授权在中继那条路上**不存在**:中继机按 SNI
 // 把公网域名 L4 透传到这个端口,任何人都够得到。那条路上的保密只靠 TLS + 手机钉自己的 CA,
 // 准入只靠令牌(`/preview/` 靠 WS 上签发的五分钟票);配对(`/pair/claim`)和其余不鉴权的端点(`/ca.crt`、
-// `/health`、PWA)在中继 SNI 上直接 404(phone-net 的 relayRouteAllowed,2026-11-07;前提是中继机只
+// `/health`)在中继 SNI 上直接 404(phone-net 的 relayRouteAllowed,2026-11-07;前提是中继机只
 // 精确转中继域名,见 isRelayServername)—— 所以下面这套配对限速在中继上碰不到,也就不用担心
 // "中继进来的 remoteAddress 全是中继机那一个"把限速桶搅在一起。
 
@@ -199,9 +199,8 @@ export const QR_FINGERPRINT_CHARS = 16
  * 配对页地址。
  *
  * 码放在 **fragment**(`#p=`)不是 query:fragment 根本不会发给服务端,不进任何反向代理的
- * 访问日志、不进 Referer。手机拿到后立刻 `history.replaceState` 抹掉。
- * 而且必须是**完整 URL** —— iOS 相机 App 只有认出 URL 才会弹那个可点的横幅,
- * 而网页内扫码要 `getUserMedia`(配对时证书可能还没装,没有安全上下文)。
+ * 访问日志、不进 Referer。是**完整 URL** 而不是裸码:app 要从里面读出地址,
+ * 也方便「复制地址」之后在 app 里粘贴。
  *
  * ── `&f=` 是什么 ────────────────────────────────────────────────────────────
  * CA 指纹的前 {@link QR_FINGERPRINT_CHARS} 个字符。原生端第一次取 `/ca.crt` 时手上还没有
@@ -212,7 +211,6 @@ export const QR_FINGERPRINT_CHARS = 16
  *    所以这个参数**不是可选的** —— 哪天有人为了方便给它加个默认值,手机端会当场全军覆没,
  *    而不是悄悄降级(那正是想要的:降级要是静默的,这段防护等于没有)。
  *    桌面和手机两端同时升级,没有兼容包袱。
- *    网页端 `readPairingQr` 不看这个参数 —— 它的正则是 `[#&]p=`,多一个 `&f=` 不碍事。
  */
 export function pairingUrl(baseUrl: string, code: string, caSha256: string): string {
   const fp = caSha256.trim().toLowerCase()

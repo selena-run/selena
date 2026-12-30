@@ -174,14 +174,17 @@ vi.mock('./models-cache', () => ({
   cachedAccountModels: (accountId?: string) => (accountId ? (cachedModels[accountId] ?? null) : (Object.values(cachedModels)[0] ?? null))
 }))
 
-// 主进程直取 `/api/oauth/usage`(2026-12-02 起 readUsage 先走它)。真模块会读这台机器的凭据、真去打
-// 接口 —— 单测里一律桩掉。默认 null = 直取不可用,于是下面那些会话路径的老用例照旧走原路。
-let directUsage: unknown = null
-let directCalls = 0
+// readUsage 先读 CLI 自己记下的那份用量。真模块会读这台机器的登录、真起一个 CLI —— 单测里一律桩掉。
+// 默认 null = 那份不可用,于是下面那些会话路径的老用例照旧走原路。
+let cliUsage: unknown = null
+let cliCalls = 0
+/** 真 ⇒ 桩会照真模块那样请一段会话去刷新。 */
+let cliAsks = false
 vi.mock('./reset-vouchers', () => ({
-  readDirectUsage: async () => {
-    directCalls++
-    return directUsage
+  readCliUsage: async (ask: () => Promise<unknown>) => {
+    cliCalls++
+    if (cliAsks) await ask()
+    return cliUsage
   },
   readResetVouchers: async () => null
 }))
@@ -1281,7 +1284,7 @@ describe('agent:question-response', () => {
 // S3(2026-11-07):Dock 角标数着 pending 表里在等你的对话(dock-badge.ts),可卡只在 park 那一下
 // 广播一次 —— 重开窗口 / 重载之后的新渲染层一张都拿不到,Dock 说「1 在等你」屏上却空着。
 // 渲染层 hydrate 完靠这条补拉。三种 pending 里**只给**权限卡和澄清卡:sudo 密码卡另有一套
-// 单例 UI(setSudoAskpass),也不进 Dock 计数(waitingRunCount 跳过 askpass),这条不管它。
+// UI(App 的 `sudoAsks` 队列),也不进 Dock 计数(waitingRunCount 跳过 askpass),这条不管它。
 describe('agent:live-prompts', () => {
   const live = (): unknown => invokes.get('agent:live-prompts')?.({ sender: { id: 7 } })
   const permPayload = { runId: 't1', requestId: 'r1', tool: 'Bash', title: '删除文件夹', summary: 's', danger: 'irreversible', technical: 'rm -rf x', allowAlways: false }
@@ -1376,13 +1379,14 @@ describe('readUsage —— 不信第一个举手的,验新鲜度', () => {
   beforeEach(() => {
     probed = null
     probeCalls.length = 0
-    directUsage = null
-    directCalls = 0
+    cliUsage = null
+    cliCalls = 0
+    cliAsks = false
   })
 
   // ★ 2026-12-02:重置券那天,一段闲置会话答的是券前冻住的 91%(而且不带 five_hour)。
-  //   直取那份是服务端此刻的值 —— 新鲜就直接用,**一段会话都不问**(问了就是一轮请求撞限流)。
-  it('★ 直取新鲜 —— 用它,不问会话、不探测', async () => {
+  //   CLI 记下的那份是服务端此刻的值 —— 新鲜就直接用,**一段会话都不问**(问了就是一轮请求撞限流)。
+  it('★ CLI 记下的那份新鲜 —— 用它,不问会话、不探测', async () => {
     let asked = 0
     ;(ctx.sessions as Map<string, unknown>).set('local:t0', {
       getUsage: async () => {
@@ -1390,19 +1394,40 @@ describe('readUsage —— 不信第一个举手的,验新鲜度', () => {
         return fresh(91)
       }
     })
-    directUsage = { ...(fresh(19) as object), fetchedAt: Date.now() }
+    cliUsage = { ...(fresh(19) as object), fetchedAt: Date.now() }
     expect(week(await accountUsage())).toBe(19)
     expect(asked).toBe(0)
     expect(probeCalls).toHaveLength(0)
   })
 
-  it('直取不可用 / 自证过期 —— 退回会话那条路', async () => {
+  it('★ 要刷新时只请一段本机会话,答出来就停;不是本机 Claude 的不问', async () => {
+    const asked: string[] = []
+    const add = (tab: string, project: string | null, answer: unknown): void => {
+      ;(ctx.sessions as Map<string, unknown>).set(`local:${tab}`, {
+        getUsage: async () => {
+          asked.push(tab)
+          return answer
+        }
+      })
+      if (project) (ctx.sessionProjects as Map<string, string>).set(`local:${tab}`, project)
+    }
+    add('orphan', null, fresh())
+    add('gateway', 'p', unavailable)
+    add('sub', 'p', fresh())
+    add('sub2', 'p', fresh())
+    cliAsks = true
+    cliUsage = { ...(fresh(19) as object), fetchedAt: Date.now() }
+    expect(week(await accountUsage())).toBe(19)
+    expect(asked).toEqual(['gateway', 'sub'])
+  })
+
+  it('那份不可用 / 自证过期 —— 退回会话那条路', async () => {
     seedUsage(fresh(70))
-    directUsage = null
+    cliUsage = null
     expect(week(await accountUsage())).toBe(70)
-    directUsage = { ...(frozen(5) as object), fetchedAt: Date.now() }
+    cliUsage = { ...(frozen(5) as object), fetchedAt: Date.now() }
     expect(week(await accountUsage())).toBe(70)
-    expect(directCalls).toBe(2)
+    expect(cliCalls).toBe(2)
   })
 
   it('★ 排在最前面那段冻住时不算数 —— 往后问,拿新鲜的那份', async () => {

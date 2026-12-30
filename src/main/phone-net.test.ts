@@ -12,7 +12,6 @@ import {
   primaryName,
   publicNames,
   relayCertNames,
-  relayOrigins,
   relayRouteAllowed,
   remoteUrl,
   suggestAddress,
@@ -233,7 +232,7 @@ describe('publicNames —— 「绑哪儿」和「对外叫什么」是两件事
     expect(publicNames('10.144.8.222', [], REAL)).toEqual(['10.144.8.222'])
   })
 
-  it('绑 0.0.0.0 时把探测到的本机地址都收进来 —— 旧的 IP 主屏图标不该立刻失效', () => {
+  it('绑 0.0.0.0 时把探测到的本机地址都收进来 —— 域名解析不出来时手机还能拨 IP', () => {
     expect(publicNames(BIND_ALL, [], REAL)).toEqual(['10.144.8.222', '10.20.40.48', '10.20.50.27'])
     // ⚠️ 0.0.0.0 自己**绝不能**出现在对外名字里:https://0.0.0.0:7317 在手机上没有意义。
     expect(publicNames(BIND_ALL, [], REAL)).not.toContain(BIND_ALL)
@@ -277,7 +276,7 @@ describe('中继 —— 进白名单和 SAN,但不进直连那一档', () => {
     expect(checkHostWithRelay('selena-relay.example.com', NAMES, r, 7317)).toBe(true)
     expect(checkHostWithRelay('selena-relay.example.com:7317', NAMES, r, 7317)).toBe(false)
     expect(checkOriginWithRelay('https://selena-relay.example.com', NAMES, r, 7317)).toBe(true)
-    expect(relayOrigins(r, 7317)).toEqual(['https://selena-relay.example.com:443', 'https://selena-relay.example.com'])
+    expect(checkOriginWithRelay('https://selena-relay.example.com:443', NAMES, r, 7317)).toBe(true)
   })
 
   it('直连那份照旧认;中继为空时和 checkHost/checkOrigin 完全一样', () => {
@@ -328,8 +327,8 @@ describe('中继入口收窄 —— 按 SNI 认中继、默认拒绝(2026-11-07,
     expect(relayRouteAllowed('GET', '/auth/check')).toBe(true)
   })
 
-  it('relayRouteAllowed:不鉴权的、配对的、PWA 的一律不放', () => {
-    for (const p of ['/', '/health', '/ca.crt', '/pair/claim', '/boot.js', '/index.html', '/assets/x.js', '/ws', '/img', '/auth/check/x']) {
+  it('relayRouteAllowed:不鉴权的、配对的、不存在的一律不放', () => {
+    for (const p of ['/', '/health', '/ca.crt', '/pair/claim', '/index.html', '/ws', '/img', '/auth/check/x']) {
       expect(relayRouteAllowed(p === '/pair/claim' ? 'POST' : 'GET', p), p).toBe(false)
     }
     // 升级只认 /ws

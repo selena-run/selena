@@ -19,7 +19,7 @@
 // 同一个失败在两台机器上说两句不同的话,是这套双实现最容易长出来的病。
 // 真正的差别只有两处,都是环境差异、不是策略差异:
 //   ① 不带 `sdkEnvOptions()` —— 那是 mac 设置页里的服务地址/令牌/模型槽位,VM 有它自己的登录态
-//      (进程 env 里的 `CLAUDE_CODE_OAUTH_TOKEN`,由 colima-node.ts 起节点时 export)。
+//      (`~/.claude/.credentials.json`,CLI 自己读)。
 //   ② 多一句 `strictMcpConfig: true` —— 和 headless-query-driver 的主会话同一条纪律(Selena
 //      owns policy,盘上的 MCP 配置一律不吃)。
 //

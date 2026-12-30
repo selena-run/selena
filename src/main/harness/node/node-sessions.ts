@@ -34,7 +34,6 @@ import { parseTranscript } from '../../transcript-parse'
 import { codexStoreReady } from './node-codex'
 import { nodeCursorStore } from './node-cursor'
 import { rewindDetached } from './rewind'
-import { refreshClaudeLoginEnv } from './claude-login-env'
 
 /**
  * `sessions.recent` 一次最多报几条(`sinceMs` 是 UNTRUSTED 的,给个 0 就是全部历史,每条一次 statSync)。
@@ -126,10 +125,7 @@ const CLAUDE_STORE: LocalSessionStore = {
     })
   },
   // 瘦 query,用完即 abort。永不抛,失败翻成 `error` 字段。
-  rewind: (cwd, sessionId, userMessageId, dryRun) => {
-    refreshClaudeLoginEnv()
-    return rewindDetached({ cwd, sessionId, userMessageId, dryRun })
-  }
+  rewind: (cwd, sessionId, userMessageId, dryRun) => rewindDetached({ cwd, sessionId, userMessageId, dryRun })
 }
 
 /** 别家的会话库都登记好。 */

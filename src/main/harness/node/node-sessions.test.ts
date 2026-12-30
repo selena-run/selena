@@ -16,7 +16,7 @@ const box = vi.hoisted(() => ({
   register: null as (() => void) | null,
   /** 为历史把 codex 叫起来了几次。 */
   readied: 0,
-  /** 回退那条路上的先后:`refresh` / `rewind`。 */
+  /** 回退那条路上交给 Claude 的参数。 */
   claude: [] as unknown[]
 }))
 
@@ -30,7 +30,6 @@ vi.mock('./node-codex', () => ({
   nodeCodexOwnEngine: () => null,
   nodeCodexRunningOwnEngine: () => null
 }))
-vi.mock('./claude-login-env', () => ({ refreshClaudeLoginEnv: () => void box.claude.push('refresh') }))
 // 真的会起一个 CLI 去改工作区里的文件。
 vi.mock('./rewind', () => ({
   rewindDetached: async (a: unknown) => {
@@ -337,7 +336,7 @@ describe('读和改都落到写它的那家', () => {
     expect(touched).toHaveLength(1)
   })
 
-  it('★ 回退:Codex 的不起 Claude;Claude 的先重看登录再起', async () => {
+  it('★ 回退:Codex 的不起 Claude,Claude 的才起', async () => {
     seedClaude(C1, 1)
     seedCodex(X1, 2)
     expect(await rpc({ op: 'sessions.rewind', cwd: proj, sessionId: X1, userMessageId: 'u1', dryRun: true })).toMatchObject({ value: { filesChanged: ['codex.ts'] } })
@@ -345,7 +344,7 @@ describe('读和改都落到写它的那家', () => {
     expect(box.claude).toEqual([])
 
     expect(await rpc({ op: 'sessions.rewind', cwd: proj, sessionId: C1, userMessageId: ASK, dryRun: false })).toMatchObject({ value: { filesChanged: ['claude.ts'] } })
-    expect(box.claude).toEqual(['refresh', { cwd: proj, sessionId: C1, userMessageId: ASK, dryRun: false }])
+    expect(box.claude).toEqual([{ cwd: proj, sessionId: C1, userMessageId: ASK, dryRun: false }])
     expect(touched).toHaveLength(1)
   })
 

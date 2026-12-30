@@ -62,7 +62,7 @@ vi.mock('electron', () => ({
   app: { getPath: () => USER_DATA }
 }))
 
-const { noteTabBroadcast, tabLog, syncTabLogs, __resetTabLogForTest, LOG_MAX_LINES } = await import('./tab-log')
+const { noteTabBroadcast, seedTabLog, tabLog, syncTabLogs, __resetTabLogForTest, LOG_MAX_LINES } = await import('./tab-log')
 const { COLD_DIR, COLD_VERSION, coldFileName, __resetTabColdForTest } = await import('./tab-cold')
 
 function path(tabId: string): string {
@@ -94,6 +94,24 @@ afterEach(() => {
   // schedule()。
   vi.advanceTimersByTime(400)
   vi.useRealTimers()
+})
+
+describe('seedTabLog:刚接回来的历史会话先垫上旧内容', () => {
+  it('★ 当场读得到、落得了盘(coldLen 0),后面的广播接在它后头', async () => {
+    seedTabLog('tab-r-1', [{ who: 'me', text: '上周那句' }] as never)
+    expect(tabLog('tab-r-1')).toMatchObject({ lines: [{ who: 'me', text: '上周那句' }], coldLen: 0 })
+    say('tab-r-1', { kind: 'user', text: '接着说' }, 7)
+    const got = await flushed('tab-r-1')
+    expect((got!.lines as Array<{ text: string }>).map((l) => l.text)).toEqual(['上周那句', '接着说'])
+    expect(got).toMatchObject({ seq: 7, coldLen: 0 })
+  })
+
+  it('只留最后 LOG_MAX_LINES 行', () => {
+    seedTabLog('tab-r-1', Array.from({ length: LOG_MAX_LINES + 5 }, (_, i) => ({ who: 'me', text: String(i) })) as never)
+    const { lines } = tabLog('tab-r-1')!
+    expect(lines).toHaveLength(LOG_MAX_LINES)
+    expect(lines[0]!.text).toBe('5')
+  })
 })
 
 describe('按 tabId 分桶', () => {

@@ -56,8 +56,8 @@ export interface HistorySidebarState {
    * 不该顺手说一句「没有更多了」把它读成「这个项目就这些」。
    */
   historyDone: boolean
-  /** 把取数的 limit 调大一档(+30)、立即重拉整份列表 —— 同手机端 `listHistory` 的翻页
-   *  口径(phone-chat.ts `loadHistory`):协议只认「给我最近 N 条」,不是 offset 分页。 */
+  /** 把取数的 limit 调大一档(+30)、立即重拉整份列表 ——
+   *  协议只认「给我最近 N 条」,不是 offset 分页。 */
   loadMore: () => void
   /** Rename a past session (empty title reverts to the auto title). Optimistic + persisted. */
   renameSession: (id: string, title: string) => void
@@ -84,8 +84,7 @@ export function useHistory(
   const [sessionsPartial, setSessionsPartial] = useState<string | null>(null)
   const [tagFilter, setTagFilter] = useState<string | null>(null)
   const [historyDone, setHistoryDone] = useState(false)
-  // 取数的 limit——「加载更多」每按一次 +30、重拉整份列表(同手机端 `listHistory` 的翻页,
-  // 不是 offset 分页)。放 ref 不放 state:它只被 `loadSessions`/`loadMore` 读写,不直接
+  // 取数的 limit——「加载更多」每按一次 +30、重拉整份列表(不是 offset 分页)。放 ref 不放 state:它只被 `loadSessions`/`loadMore` 读写,不直接
   // 驱动渲染 —— 放 state 的话 `loadSessions` 的 identity 会跟着它变,而 `historyOpen` /
   // `currentProjectId` 那几个 effect 都把 `loadSessions` 收进了依赖数组,一次「加载更多」
   // 就会被那几个 effect 重复触发,变成四五趟重复 IPC。项目切换时要归零,见下面那个 effect。

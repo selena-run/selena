@@ -1,5 +1,5 @@
-// The left conversation-history sidebar (presentational), extracted from App.tsx
-// (ARCH-BACKLOG ① step 2). Pure props — lists past sessions, click resumes in a tab.
+// The left conversation-history sidebar (presentational), extracted from App.tsx.
+// Pure props — lists past sessions, click resumes in a tab.
 // State/effects for open/width/session-list live in useHistory (P-step 10).
 //
 // VS Code-style row actions: hovering a session reveals「标签」(tag) /「重命名」(pencil) /

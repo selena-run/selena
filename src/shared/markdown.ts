@@ -9,7 +9,7 @@
 //
 //      · 电脑端(ui-shared.tsx):解析完 **DOMPurify.sanitize**。那儿要渲染的是方案 tab 和
 //        用户自己的 .md 预览 —— markdown 里内嵌 HTML 是正当用法,不该被打成字面文字。
-//      · 手机端(mobile/src/md.ts):解析**之前**把 `<` 转义掉,一个标签都进不来,于是不需要
+//      · 手机端(ios/web/md.ts):解析时把原始 HTML 当字面文字(`parseMarkdownNoHtml`),一个标签都进不来,于是不需要
 //        DOMPurify。代价是她回话里贴的 HTML 会显示成字面文字 —— 在手机上那反而是想要的。
 //
 // 别在这儿加"顺手 sanitize 一下"的便利封装:那会让手机端把 DOMPurify 又拖回去。
@@ -31,8 +31,7 @@
 // 只是没接 rehype-raw,所以聊天里的 `<details>` 一直是被转义成字面文字、不是这次要修的口子。
 // 这次改的是 shared 这一份 —— 桌面端「文件预览 / 双击块编辑」和手机端两处共用的那份。
 //
-// 体积代价记在 `mobile/src/boundary.test.ts` 的 `MAX_EAGER_KB` —— 手机端此前刻意绕开
-// remark 全家桶就是为了这道体积闸,这次是照用户指示把那道闸也一起抬。
+// 体积代价记在 `scripts/ios-content-size.test.mjs` 的 `MAX_EAGER_KB`(手机内容层冷启动那一批)。
 
 import { unified } from 'unified'
 import remarkParse from 'remark-parse'
@@ -140,8 +139,7 @@ function remarkHeadingIds() {
  *     拖多宽都不重排,右边留一大片空白。GitHub / VSCode 渲染 .md 时单换行都是空格,这儿
  *     必须跟它们一致:那份文件不是只给 Selena 看的。
  *
- * 两条 processor 在模块加载时各建一次、冻结复用(见下面 `buildProcessor`)—— 手机端
- * `mdHtml` 是流式热点(每来一个 token 就重解析正在长的那一条,见 mobile/src/md.ts),
+ * 两条 processor 在模块加载时各建一次、冻结复用(见下面 `buildProcessor`)——
  * 每次调用现搭一条 unified 管线(装 5 个插件)的开销测出来能把「块编辑对齐率」那份跑
  * 76 份仓内 .md 的测试拖到超时 —— 复用冻结的 processor 之后同一份测试跑不到 1 秒。
  *
@@ -231,7 +229,7 @@ export function looksLikeFrontmatter(md: string): boolean {
 
 // —— 手机端那一档:原始 HTML 当字面文字(2026-12-16)——
 //
-// 手机端不带 DOMPurify(体积,见 mobile/src/md.ts 文件头),以前的过滤是**解析之前**把 `<` 全换成
+// 手机端不带 DOMPurify(体积,见 ios/web/md.ts 文件头),以前的过滤是**解析之前**把 `<` 全换成
 // `&lt;`。这一手在字符层面做,分不清 `<` 落在哪儿,砸了两处(设计文档 §5):
 //   · 代码里:CommonMark 规定代码里**不解码实体**,`Array<T>` 显示成 `Array&lt;T>`——iOS「看完整
 //     输出」把整段工具输出包进代码块,于是任何带 `<` 的输出都中招;mermaid/svgbob 源码同理;
@@ -260,7 +258,7 @@ function remarkHtmlAsText() {
 // extra:调用方塞进来的额外 remark 插件,排在公共那几样之后、htmlAsText/breaks 之前。
 // 电脑端那几样(公式、提示块、==高亮==)由 markdown-desktop.ts 塞 —— **不在这个文件里 import**:
 // 手机端 import 的是这个文件,写在这儿哪怕不开,remark-math 那串也会被打进手机冷启动包
-// (2026-12-17 实测 497.0kB,撞了 boundary.test.ts 的 496)。
+// (有闸,见 scripts/ios-content-size.test.mjs)。
 export function buildProcessor(
   withBreaks: boolean,
   frontmatter = false,
@@ -300,7 +298,7 @@ const noHtmlProcessor = buildProcessor(true, false, true)
  * markdown → HTML,**原始 HTML 一律当字面文字**(手机端用,见上面 `remarkHtmlAsText`)。
  * 其余和电脑端 `parseMarkdown(md)`(markdown-desktop.ts,聊天那一档)一样,只差电脑端塞的那几样
  * 扩展语法(公式/提示块/==高亮==,手机上原样显示成字)。输出里不会有 markdown 自己生成之外的标签,
- * 但 `[x](javascript:…)` 这种 href 照样会吐出来 —— 摘 href 是调用方的事(mobile/src/md.ts 的 fixLinks)。
+ * 但 `[x](javascript:…)` 这种 href 照样会吐出来 —— 摘 href 是调用方的事(ios/web/md.ts 的 fixLinks)。
  */
 export function parseMarkdownNoHtml(md: string): string {
   return run(noHtmlProcessor, md)

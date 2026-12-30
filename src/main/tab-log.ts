@@ -207,6 +207,19 @@ export function noteTabBroadcast(channel: string, payload: unknown, seq: number)
   writerFor(tabId).schedule()
 }
 
+/**
+ * 给一条**刚开出来**的 tab 垫上旧内容(手机上接回一段历史会话,见 phone-chat 的 `resumeSession`)。
+ *
+ * 垫在这里而不是等渲染层:没窗口时冷底稿要到下次开窗才有,而手机点开历史就要看见内容、往前翻得动。
+ * `coldLen` 是 0 —— 这条 tab 还没有冷底稿,核对必过;渲染层认领、落盘之后 `syncTabLogs` 会补上真数。
+ */
+export function seedTabLog(tabId: string, lines: Line[]): void {
+  const bucket = load(tabId)
+  bucket.lines = lines.slice(-LOG_MAX_LINES)
+  confirmed.add(tabId)
+  writerFor(tabId).schedule()
+}
+
 export interface TabLog {
   lines: Line[]
   /** 这份 `lines` 折进了广播到哪个序号为止。 */

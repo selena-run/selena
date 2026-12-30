@@ -11,17 +11,15 @@
 //            4 核 linux    10 核 mac
 //   typecheck     16.9s        11s
 //   electron      36.5s        34s   ← 其中 renderer 独占 34.8s / main 1.2s / preload 0.12s
-//   mobile        17.8s        11s
 //   harness-node   0.2s         0s
 //   ─────────────────────────────────────
-//   合计          ~71s         ~56s
+//   合计          ~54s         ~45s
 //
 // 两条结论决定了这个文件的形状:
 //  ① **renderer 那 34s 在 10 核上和 4 核上一样慢** —— 它是单线程串行的 transform
 //     (实测占 renderer 全程 87%,minify 只有 3.6s;`minify:false` 一秒都没省)。
-//     所以"加并行"买不到东西:把 typecheck ∥ electron ∥ mobile 摆开实测 **74.4s,比串行还慢**,
-//     而且可用内存被压到 1.23GB(这台机器 7.9GB,OOM 的账见 scripts/vite-build.mjs)。
-//     退一档 (typecheck∥mobile)→electron 是 64.2s,只省 7s —— 不值得拿内存去换。
+//     所以"加并行"买不到东西:摆开跑实测**比串行还慢**,而且可用内存被压到 1.23GB
+//     (这台机器 7.9GB,OOM 的账见 scripts/vite-build.mjs)。
 //  ② 打包那一侧**根本不是瓶颈**:mac 上 electron-builder 6s(其中 npmRebuild 只值 1s)、
 //     codesign --deep 561MB 不到 1s、整包 cp 1s。95% 的时间就在这个 build 里。
 //
@@ -44,7 +42,7 @@
 //
 // ── 和 e2e/build-if-stale.mjs 的关系 ─────────────────────────────────────────
 // 两层,不冲突:那边判"要不要跑 npm run build"(整个 src/ 的粗判),这边判"build 内部哪几个
-// target 要动"(细判)。改一个 .test.ts 的典型后果是:那边判脏 → 跑到这里 → 这边四个全跳过
+// target 要动"(细判)。改一个 .test.ts 的典型后果是:那边判脏 → 跑到这里 → 这边三个全跳过
 // → 零点几秒出来。
 //
 // ⚠️ 这边**排除 `*.test.ts(x)`**,那边不排除。理由是这两道闸的代价不对称:测试文件不可能
@@ -65,7 +63,7 @@ const STAMP = 'out/.targets-stamp.json'
 const COMMON = ['package.json', 'package-lock.json']
 
 /**
- * 四个 target 各自的「源范围」。
+ * 三个 target 各自的「源范围」(electron-vite 一次能打的就是这三个)。
  *
  * ⚠️ `dirs` 不是随手写的目录清单,它是一条**断言**:这个 target 的产物只可能由这些目录里的
  *    文件决定。下面的 `scopeViolations` 每趟都去验它 —— 验不过就不敢跳过任何东西。
@@ -74,12 +72,8 @@ const COMMON = ['package.json', 'package-lock.json']
 export const TARGETS = {
   main: { out: 'out/main', dirs: ['src/main', 'src/shared'], files: [...COMMON, 'electron.vite.config.ts'] },
   preload: { out: 'out/preload', dirs: ['src/preload', 'src/shared'], files: [...COMMON, 'electron.vite.config.ts'] },
-  renderer: { out: 'out/renderer', dirs: ['src/renderer', 'src/shared'], files: [...COMMON, 'electron.vite.config.ts'] },
-  mobile: { out: 'out/mobile', dirs: ['src/mobile', 'src/shared'], files: [...COMMON, 'vite.mobile.config.ts'] }
+  renderer: { out: 'out/renderer', dirs: ['src/renderer', 'src/shared'], files: [...COMMON, 'electron.vite.config.ts'] }
 }
-
-/** electron-vite 一次能打的那三个(mobile 是另一条 vite 构建)。顺序跟着它的 build 走。 */
-const ELECTRON_TARGETS = ['main', 'preload', 'renderer']
 
 // ── 文件时间 ────────────────────────────────────────────────────────────────
 
@@ -122,12 +116,12 @@ export function newestForTarget({ dirs, files }) {
 // ── 越界自检 ────────────────────────────────────────────────────────────────
 
 /** src/ 下每个顶层目录归谁。`shared` 是公共的,谁都可以引。 */
-const OWNER = ['main', 'preload', 'renderer', 'mobile', 'shared']
+const OWNER = ['main', 'preload', 'renderer', 'shared']
 
 /**
  * 一个文件引了哪些模块 —— **只算会进产物的那些**。
  *
- * 仿 `src/mobile/src/boundary.test.ts` 的 `importsOf`,但多做一件事:**滤掉 `import type` /
+ * **滤掉 `import type` /
  * `export type`**。类型 import 被 esbuild 整条抹掉,不进产物,而 main 和 renderer 之间共享
  * 类型是正当写法 —— 不滤的话这道自检会天天误报,然后被人关掉,那比没有还糟。
  */
@@ -147,7 +141,7 @@ export function runtimeImports(text) {
  *
  * `fromFile` 是**相对仓库根**的 posix/平台路径,用来解析相对说明符。别名两条:
  * `@renderer/*` → src/renderer(electron.vite.config.ts 里配的),`@shared/*` → src/shared
- * (vite.mobile.config.ts 里配的)。
+ * (electron.vite.config.ts 和 vite.ios.config.ts 里配的)。
  */
 export function ownerOf(spec, fromFile) {
   let rel
@@ -225,7 +219,9 @@ function writeStamp(next) {
  *    退出码原样透传 —— `e2e/build-if-stale.mjs` 的 execSync 和 package.sh 的 `set -e` 都认它。
  */
 function run(bin, args, env = {}) {
-  const r = spawnSync(bin, args, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env } })
+  // Windows 上 npm 是 npm.cmd,不走 shell 起不来(ENOENT)。参数都是写死的字面量,没有转义问题。
+  const shell = process.platform === 'win32' && bin === 'npm'
+  const r = spawnSync(bin, args, { cwd: ROOT, stdio: 'inherit', shell, env: { ...process.env, ...env } })
   if (r.error) {
     console.error(`✗ 起不来:${bin} ${args.join(' ')} —— ${r.error.message}`)
     process.exit(1)
@@ -303,9 +299,8 @@ function main() {
 
   // 5. electron 那三个:有脏的才起 electron-vite,并且只把脏的留在 config 里
   //    (electron.vite.config.ts 末尾按这个环境变量过滤;它对缺失的 target 直接跳过)。
-  const electronDirty = ELECTRON_TARGETS.filter((n) => dirty.includes(n))
-  if (electronDirty.length) {
-    run('node', ['scripts/vite-build.mjs', 'electron'], { SELENA_BUILD_TARGETS: electronDirty.join(',') })
+  if (dirty.length) {
+    run('node', ['scripts/vite-build.mjs', 'electron'], { SELENA_BUILD_TARGETS: dirty.join(',') })
   }
 
   // 6. renderer 的第三方预构建(mermaid + monaco)。**必须排在 electron 那趟之后** —— renderer 的
@@ -316,21 +311,18 @@ function main() {
   //    **同步进 out/ 这一步是无条件的**:renderer 刚被清过的话,vendor 新不新都得再拷一遍。
   run('node', ['scripts/vendor-renderer.mjs'])
 
-  // 7. mobile 是另一条 vite 构建(target 不同,见 vite.mobile.config.ts 的文件头)。
-  if (dirty.includes('mobile')) run('node', ['scripts/vite-build.mjs', 'mobile'])
-
-  // 8. 落 stamp。只动这一趟真打过的那几个;跳过的保持原值(它们本来就是最新的)。
+  // 7. 落 stamp。只动这一趟真打过的那几个;跳过的保持原值(它们本来就是最新的)。
   //    ⚠️ 记的是 **build 之前**量到的 srcNewest,不是此刻 —— build 期间有人再改一次源码,
   //    下一趟仍然要重打。写错成 Date.now() 会把那次改动悄悄吞掉。
   const next = { ...stamp }
   for (const { name, srcNewest } of plan) if (!skip.has(name)) next[name] = srcNewest
   writeStamp(next)
 
-  // 9. 落**版本戳**。和上面那份 stamp 是两件事,别合并:
+  // 8. 落**版本戳**。和上面那份 stamp 是两件事,别合并:
   //    · `.targets-stamp.json` → 「要不要重打」(build 自己的簿记,点前缀,没人读)
   //    · `build-stamp.json`    → 「我现在跑的是哪一份源码」(主进程、关于页、探针都读它)
   //
-  //    ⚠️ **每趟都写,哪怕四个 target 全跳过**。跳过意味着产物还是上一趟那份 —— 而 srcHash
+  //    ⚠️ **每趟都写,哪怕三个 target 全跳过**。跳过意味着产物还是上一趟那份 —— 而 srcHash
   //       算的是源码,源码没变它本来就一样;真正要防的是反过来:源码变了却因为判据漏判而
   //       跳过,那时 srcHash 会变、产物没变,下次在真机上一比就露馅。写得越勤,露馅越早。
   const built = writeBuildStamp(ROOT)

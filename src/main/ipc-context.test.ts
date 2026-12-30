@@ -57,7 +57,6 @@ vi.mock('./pending', () => ({
 }))
 
 // ── 桩:其余 ipc-context 顶层依赖(park 用不到,但模块加载会碰)──────────────
-vi.mock('./push-stuck', () => ({ watchStuck: () => () => undefined }))
 vi.mock('./test-clock', () => ({ tickMs: (ms: number) => Math.min(ms, 5) }))
 /** driver.createSession 收到的那组回调 —— requestPermission 从这儿拿(远程缓存 / 永久允许落盘)。 */
 let lastHandlers:

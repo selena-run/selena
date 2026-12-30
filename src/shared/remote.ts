@@ -1,20 +1,20 @@
-// 手机远程 —— 主进程 / preload / 移动端 三边共用的线格式与配置形状。
+// 手机远程 —— 主进程 / preload / 渲染层共用的线格式与配置形状。iOS 端那份由
+// scripts/gen-swift-proto.mjs 从这里生成。
 //
 // 设计前提(定在 plan 里,别在这儿重新讨论):
 //  · 不做隧道适配、不内置穿透 —— 到达手段是用户自己的(ZeroTier 或干脆同一个局域网)。
-//  · HTTPS 是硬前提 —— 不是为了保密(ZeroTier 自己端到端加密),是因为 `getUserMedia`
-//    要求安全上下文,而 `http://10.144.8.222` 在 Safari 里不是。没有它,语音这条主输入起不来。
+//  · HTTPS 是硬前提 —— 局域网和中继那两条路上没有 ZeroTier 的端到端加密,保密全靠 TLS +
+//    手机钉住这台电脑的 CA。
 //  · 认证:扫码配对换长期令牌,按设备可吊销。令牌只存哈希。
 //
 // ⚠️ **「一个地址」这条前提已经作废**(原文:"只走用户自己的 ZeroTier,一个地址")。
 // 作废的原因是实测出来的:ZeroTier 在 iOS 上是 Packet Tunnel Provider,锁屏会被系统挂起,
-// 回到 PWA 那一下隧道还在重建 —— 头几次连接注定失败,再被指数退避放大成 4~5 秒的白屏。
+// 回到 app 那一下隧道还在重建 —— 头几次连接注定失败,再被指数退避放大成 4~5 秒的等待。
 // 而人和手机在同一个(可路由的)网络里时,这一层隧道纯属多余:同样的包封一层再从同一块
 // WiFi 发出去绕回来。所以要允许"局域网走局域网、在外才走 ZeroTier"。
 //
-// 代价是 origin 会随网络变,而手机上的长期令牌(localStorage)和 PWA 安装记录**都按 origin
-// 隔离** —— 换一次 IP 就要重新扫码 + 重新加主屏。于是有了 {@link RemoteConfig.hostnames}:
-// 把「绑哪儿」和「对外叫什么」拆成两件事,名字钉死、IP 随便变。
+// 代价是地址会随网络变。于是有了 {@link RemoteConfig.hostnames}:把「绑哪儿」和「对外叫什么」
+// 拆成两件事,名字钉死、IP 随便变。
 
 import { coerceAgentMode, coerceEffortChoice } from './agent-choices'
 import type { AgentMode } from './agent'
@@ -72,21 +72,19 @@ export interface RemoteConfig {
    * (后者是 {@link hostnames})。空串 = 还没选过(设置页会用探测到的候选给个默认)。
    *
    * `'0.0.0.0'`({@link BIND_ALL})= 所有网卡。手机要能同时从局域网和 ZeroTier 两个入口
-   * 进来时用它 —— 否则换一个网络就要改一次绑定地址,而那会连带换掉 origin(见 hostnames)。
+   * 进来时用它 —— 否则换一个网络就要改一次绑定地址。
    *
    * ⚠️ **存地址,不存网卡名**:macOS 上 ZeroTier 用 `feth<N>` 伪网卡对,那个编号每次重启
    * 都会变(实测 feth1959),而 ZT 地址是控制器分配的、稳定的。按网卡名记 = 每次重启都失效。
    */
   address: string
   /**
-   * **对外叫什么** —— 手机在地址栏里输的那个名字。空数组 = 老行为:对外名字就是绑定地址本身。
+   * **对外叫什么** —— 手机拨的那个名字。空数组 = 老行为:对外名字就是绑定地址本身。
    *
-   * 存在的理由只有一个:**origin 必须不随网络变**。手机上的长期令牌在 `localStorage` 里、
-   * PWA 安装记录也在,两者都按 origin 隔离 —— 所以每换一次 IP(公司 DHCP 换租约、家/公司
-   * 切换)就要重新扫码 + 重新加主屏。给一个自己的域名、让 A 记录跟着 IP 变,origin 就钉住了。
+   * 存在的理由只有一个:**手机认的名字不随网络变**。只有 IP 的话,换一次地址(公司 DHCP 换租约、
+   * 家/公司切换)手机手里那份候选就全失效,得重新扫码。给一个自己的域名、让 A 记录跟着 IP 变就行。
    *
-   * 这些名字会同时进:二维码 URL、Host 白名单、Origin 白名单、CSP 的 connect-src、
-   * 证书 SAN 的 `DNS:` 条目。
+   * 这些名字会同时进:二维码 URL、Host 白名单、Origin 白名单、证书 SAN 的 `DNS:` 条目。
    */
   hostnames: string[]
   /**
@@ -194,7 +192,7 @@ export interface RemoteStatus {
    * 此刻连着的**设备**数(不是 socket 数 —— 一台手机可能同时开着两个标签页)。
    *
    * ⚠️ 「连着」的判据是**心跳还通**,不是"我们手上还留着一个 socket 对象"。手机不在时最常见
-   * 的断法不发 FIN(iOS 挂起后台标签页、ZeroTier 掉线),那种 socket 会挂很久 —— 见
+   * 的断法不发 FIN(iOS 挂起后台的 app、ZeroTier 掉线),那种 socket 会挂很久 —— 见
    * phone-server 的 HEARTBEAT_MS。这个数会直接决定标题栏上那颗药丸出不出现,所以它必须
    * 是真的。
    */
@@ -389,7 +387,7 @@ export function deviceKindFromUa(ua: unknown): DeviceKind {
 }
 
 // ── 线协议 ────────────────────────────────────────────────────────────────────
-// HTTP 只管静态资源和配对(配对发生在**还没有令牌**的时候,让它走 WS 就等于让未鉴权的
+// HTTP 只管配对和取文件(配对发生在**还没有令牌**的时候,让它走 WS 就等于让未鉴权的
 // WebSocket 活在连接池里)。之后一切走一条 WS:推送下行 + 命令上行 + 语音二进制帧。
 
 export const REMOTE_PROTO = 1
@@ -411,9 +409,8 @@ export const REMOTE_CHANNELS: ReadonlySet<string> = new Set([
   'agent:permission-request',
   'agent:question',
   'agent:prompt-resolved',
-  // sudo 密码卡(2026-10-18 桌面端上线时特意没加这条,见那次改动的注释——
-  // 这就是"下一轮给 iOS 用"要做的事)。回答走独立的 `askpass.answer` op,不走这条通道,
-  // 所以**不需要**把本地专用的 `sudo-askpass:response` 也加进来。
+  // sudo 密码卡:人不在电脑前也能把密码答了。回答走独立的 `askpass.answer` op,不走这条通道,
+  // 所以**不需要**把桌面专用的 `sudo-askpass:response` 也加进来。
   'sudo-askpass:request'
 ])
 
@@ -554,7 +551,7 @@ export interface ButlerHistoryReply {
    * 放两遍会多出一张卡。0 = 这次运行里还没有任何秘书事件,那就一条都不用丢。
    *
    * 序号是电脑那边 `EventRing` 的**进程内**计数器,重启从 0 重新数 —— 所以它只在"这一次连接
-   * 期间"有意义,别把它存进 localStorage 跨启动用。
+   * 期间"有意义,别把它落盘跨启动用。
    */
   seq: number
   /** 她此刻在不在办事。中途入场的初值 —— `busy` 是边沿事件,只听边沿的话一段已经跑了五分钟
@@ -678,7 +675,7 @@ export interface MentionResolveReply {
   path: string
 }
 
-/** `preview.grant` 的回包。**明文票只在这一次响应里出现**,不落 localStorage(见下面 op 的注释)。 */
+/** `preview.grant` 的回包。**明文票只在这一次响应里出现**,不落盘(见下面 op 的注释)。 */
 export interface PreviewGrantReply {
   /** iframe 直接用的**相对** URL:`preview/<票>/<相对路径>`。相对是刻意的 —— 绝对 URL 要拼
    *  origin,而手机那边 origin 是配对时存下来的,拼错了表现成一片空白。 */
@@ -729,8 +726,6 @@ export const REMOTE_OPS = [
   'tasks.accept-auto-tag',
   'tasks.reject-auto-tag',
   'tasks.unreject-auto-tag',
-  'tasks.clock-in',
-  'tasks.clock-out',
   /**
    * ━━ 对账卡(2026-10-31,手机补空闲时间)━━
    *
@@ -742,7 +737,7 @@ export const REMOTE_OPS = [
    *  ① 不读当前项目:读的是时间线文件 + 待办快照,和哪个项目开着无关;
    *  ② `pending` 纯读;`reconcile` 会问一次模型给建议 —— 和桌面点「对账」是同一次调用,有按天的
    *     缓存和 inflight 去重,不给 agent 任何新权限;`apply` 是写,但写的只是**工时记录 / 丢弃区间 /
-   *     一条只有标题的新待办**,和 `tasks.add`、`tasks.clock-*` 同一类;
+   *     一条只有标题的新待办**,和 `tasks.add` 同一类;
    *  ③ 入参是 `{day}` 和 `{day, decisions}`。decisions 的形状本来就只有三种(assign/new/drop),
    *     主进程逐条 `coerceDecision`,段的起止**现算**,不信手机传来的时间。
    *
@@ -775,9 +770,16 @@ export const REMOTE_OPS = [
    */
   'harness.list',
   'chat.list',
-  // 历史会话(`~/.claude/projects` 里那些)。和 `chat.list` 给的“电脑上开着的标签页”是两回事。
+  /**
+   * **历史会话**:在手机上翻出电脑上关掉的旧对话、接着问。和 `chat.list`
+   * 给的「电脑上开着的标签页」是两回事。`chat.history` 纯读;`chat.resume-session` 把其中一段接成
+   * 电脑上的一条标签页(和桌面从历史里点开一样),之后就是普通对话,发言走 `chat.send`。
+   *
+   * 三条门槛:①不碰电脑的当前项目、不切过去;②和 `chat.new` 同一类:多出一条标签页,记进审计;
+   * ③只认项目册子里那些项目的记录,id 认不出就拒;对话归别的账号 / 引擎时,发言那一步照旧拦。
+   */
   'chat.history',
-  'chat.open-session',
+  'chat.resume-session',
   'chat.new',
   'chat.open',
   /**
@@ -793,7 +795,7 @@ export const REMOTE_OPS = [
    * 它是这批 op 里唯一"会让电脑上少一样东西"的写操作,所以两条要守死:
    *  ① 只认 `tabs[]` 里真有的 id(未知 id 不报错也不做事:那多半是手机手上那份列表旧了);
    *  ② **不删任何记录** —— 关的是标签页,会话的 JSONL 还在 `~/.claude/projects` 里,
-   *    在手机上仍然翻得到(「以前的对话」那一节)。关掉 ≠ 删掉,这条别哪天被"顺手"改掉。
+   *    在电脑的历史里仍然翻得到。关掉 ≠ 删掉,这条别哪天被"顺手"改掉。
    */
   'chat.close',
   /**
@@ -808,20 +810,6 @@ export const REMOTE_OPS = [
    * 那读作"没有模型可选",而真相只是"现在没法问"。别的引擎问不到时回的是只有「默认」的一行。
    */
   'chat.models',
-  /**
-   * "对话"槽位账号配置里**实际配的模型 id**(回包 `{ id: string }`,`''` = 没配,订阅账号
-   * 留空跟随 CLI 内置默认时的常态)。**和 `chat.models`/`resolveDefaultRow` 答的不是同一个
-   * 问题** —— 前者答的是"这个账号能选哪些"(账号级、通用答案),这条答的是"这个账号这一刻
-   * 配置了什么"(具体、现算)。
-   *
-   * ⚠️ 2026-10-23 起**没有消费者**:它当初是给手机端「默认」那一行补名字用的(「默认(Sonnet)」),
-   * 而那整层改写今天连同桌面的 `applyConfiguredDefault` 一起删了 —— 真单子一个字不改,理由见
-   * `shared/agent-choices.ts` 文件头。op 保留不删:它答的是一个**真问题**(配置里写的是什么),
-   * 删了就得改协议版本、而 iOS 那边的手抄件也得跟着动。想重新用起来之前先回去读那条线。
-   *
-   * 三条门槛:①账号级,不分 tab;②纯读;③无入参。
-   */
-  'chat.default-model',
   /**
    * 改一段对话的**档位**:模型 / 用心程度 / 编辑模式(2026-08-09 用户要的)。
    *
@@ -844,7 +832,7 @@ export const REMOTE_OPS = [
   /**
    * 此刻有哪些 run 在跑 —— 手机的品牌条带靠它表达"她正在工作"(流光)。
    *
-   * 为什么必须有这一条:`busy` 是**边沿**事件,而手机是中途入场的(iOS 丢弃后台标签页、
+   * 为什么必须有这一条:`busy` 是**边沿**事件,而手机是中途入场的(iOS 挂起后台的 app、
    * 锁屏挂 socket,每次回来都是新的入场)。只听边沿的话,一段已经跑了五分钟的对话在手机上
    * 永远显示成闲着 —— 值班条那版就是这么栽的(432c628)。入参:无。
    */
@@ -915,9 +903,8 @@ export const REMOTE_OPS = [
    * 这张票"是答不出来的,别在别处据它做身份判断。能落实的只有两条:短 TTL,以及**签发它的
    * 设备被吊销时票跟着作废**(不然吊销一台手机之后,它手上那张票还能读五分钟)。
    *
-   * ⚠️ 与之配套的另一半在手机端,而且缺了它这条 op 就是个安全洞:iframe 必须是
-   * `sandbox="allow-scripts"` 且**不带 `allow-same-origin`**。带了的话,AI 生成的页面就跑在
-   * 同源里,`localStorage.getItem` 一行把长期令牌拿走,整条远程通道易主。
+   * ⚠️ 与之配套的另一半在手机端:被预览的页面必须关在一个**拿不到长期令牌**的 WebView 里
+   * (iOS 见 FilePreviewViewController.swift —— 令牌在钥匙串,页面用自定义 scheme 装载)。
    */
   'preview.grant',
   // 答一张权限卡 / 她问的那一句。**远程的回答会被 main 夹取**(见 clampRemoteDecision):
@@ -947,8 +934,7 @@ export const REMOTE_OPS = [
    * 秘书对话的历史(见 {@link ButlerHistoryReply})。
    *
    * **为什么它必须存在**:秘书那一屏此前只靠 `agent:event` 广播往里加行,没有任何"打底"的
-   * 路子 —— 主对话有 `chat.open` 拼冷底稿,这儿一直是空的。PWA 下必现:游标存在 sessionStorage
-   * 里,从主屏图标启动是一个新的 browsing context,游标读到 0,而 `hello{since:0}` 在服务端是
+   * 路子 —— 主对话有 `chat.open` 拼冷底稿,这儿一直是空的。冷启动时游标是 0,而 `hello{since:0}` 在服务端是
    * **显式不补**的。表现就是"每次打开秘书屏都是一片空白"(用户实测)。
    *
    * 只读、不碰当前项目、入参无 —— 三条门槛都过。
@@ -973,17 +959,6 @@ export const REMOTE_OPS = [
   'butler.send-reply',
   'butler.discard-reply',
   /**
-   * 「手机上这条推送我点了 ⇒ 这件事我回应了」(arg: `{ id }` = eventKey,沿用 `argId`)。
-   *
-   * 这是「一个事件多个出口,看过一个别处同步」那件事在**手机**那一面的落点:点掉之后,
-   * 电脑上同一件事的 🔔、Dock 角标、✦ 秘书红点、以及还挂在系统通知中心里的那张横幅
-   * 一起跟上 —— 不必等你回到电脑前再点一遍。
-   *
-   * 只写"我看过了"这一个事实,不改任何别的东西(既不删记录,也不代表这件事办完了),
-   * 所以放在这张表里是安全的。
-   */
-  'notify.ack',
-  /**
    * ⚠️ **全表唯一一条把机密读出去的 op**,门槛①②的字面意思它都不违反,但精神上是个例外,
    * 所以单独在这里记清楚为什么破例:
    *
@@ -995,40 +970,10 @@ export const REMOTE_OPS = [
    *
    * 护栏因此放在别处,不在这张表里:
    *   · 设置里 `mobileDirect` 关掉就一律回 null(默认开,取舍写在 SttConfig 上);
-   *   · 手机端只放**内存**,不落 localStorage —— 识别出来的字最终要走这条 WS 发回电脑,
+   *   · 手机端只放**内存**,不落盘 —— 识别出来的字最终要走这条 WS 发回电脑,
    *     WS 断了直连也没意义,所以"刷新就得重取"是零功能损失的;
    *   · 进 AUDITED —— 这一条恰恰是"有没有别人动过"最该回答的。
    */
-  /**
-   * ━━ 推送(2026-08-10)━━
-   *
-   * 这三条是**这台设备对自己的设置**,和上面那些"看电脑上的东西 / 让她做点什么"都不是一类,
-   * 所以门槛②(「要么是看,要么是让机器做得更少」)在这儿要单独说清楚怎么算过的:
-   * 它们**一件事都不让她做** —— 建立的只是"电脑能不能主动叫你"这条通路。真正会不会响,
-   * 取决于电脑那边推不推(那是电脑上的策略),以及 iOS 给不给通知权限(那是你在系统里点的)。
-   *
-   * 为什么值得开这条通路:手机端此前有个结构性的洞 —— 她卡在一张权限卡上等你答,而你不主动
-   * 打开 app 就**永远不知道**。三屏都靠 WS 广播,而 iOS 会丢弃后台 PWA(net.ts 里那条注释
-   * 自己写着这件事)。也就是说"你不在电脑前"这个手机端存在的理由,恰恰是它最不管用的时候。
-   *
-   * · `push.key` —— 取这台电脑的 VAPID 公钥(`applicationServerKey`,手机 subscribe 必填)。
-   *   纯读、无入参、和当前项目无关。**公钥不是机密**(它本来就要交给苹果),但它也不是常量:
-   *   每台电脑一对,而且一旦生成就不该变(理由在 phone-store 的 `Secrets.vapid` 上)。
-   *   拿不到就回 `null`(safeStorage 不可用 / 密钥解不开)—— 手机据此说"这台电脑上开不了推送",
-   *   **别画成"你还没允许"**,那是两件完全不同的事。
-   *
-   * · `push.subscribe` —— 把手机 `pushManager.subscribe()` 拿到的那份东西交上来。
-   *   入参窄到只有 `{ endpoint, keys: { p256dh, auth } }`,而且**挂在哪台设备上不由手机说** ——
-   *   服务端用令牌认出的 `deviceId` 挂(同 `prompt.answer` 那条:身份是认出来的,不是报上来的)。
-   *   于是"吊销一台手机"能连带把它的订阅删掉(phone-store 的 revokeDevice)。
-   *
-   * · `push.unsubscribe` —— 手机上关掉通知。无入参(删的就是你自己那条)。
-   *   **必须有它**:只在手机那侧 `subscription.unsubscribe()` 的话,电脑这边还留着一条死订阅,
-   *   之后每次推送都往那儿发一遍(苹果会回 410,但那是事后才知道)。
-   */
-  'push.key',
-  'push.subscribe',
-  'push.unsubscribe',
   'stt.creds',
   /**
    * ━━ 手机在不在前台(2026-11-22)━━
@@ -1099,39 +1044,6 @@ export const MAX_TASK_NOTES = 20_000
 export const MAX_TASK_TAGS = 24
 export const MAX_TASK_TAG_LEN = 24
 
-/** 手机交上来的推送订阅。`keys` 里两个值都是 base64url。 */
-export interface RemotePushSubscription {
-  endpoint: string
-  keys: { p256dh: string; auth: string }
-}
-
-/**
- * 校验 `push.subscribe` 的入参 —— 认不出就回 `null`(调用方拒掉这次请求)。
- *
- * ⚠️ **这里必须严**,而且严的理由和别处不同:一条形状对但内容是垃圾的订阅,后果不是报错,
- * 而是**每次推送都往一个不存在的端点发一遍**,而且这台手机从此收不到任何通知 —— 全程静默。
- * 所以四件事都在这儿挡掉:
- *  ① `endpoint` 必须是 **https**(推送端点没有 http 的;顺带挡掉把内网地址写进来的情形);
- *  ② 长度上限 —— 苹果的端点大约 200 字符,给 2048 已经很宽,但别让它无界(这东西要落盘);
- *  ③ 两个 key 必须是 base64url 字符集,而且**解出来的字节数**分别是 65 / 16
- *    ——长度错了 `encryptPayload` 会抛,而那时已经在发推送的路径上了,挡在入口更好;
- *  ④ 只取这三个字段,手机多送的一律丢掉(浏览器的 `toJSON()` 还带 `expirationTime` 之类)。
- */
-export function coercePushSubscription(arg: unknown): RemotePushSubscription | null {
-  if (!arg || typeof arg !== 'object') return null
-  const o = arg as Record<string, unknown>
-  const endpoint = typeof o['endpoint'] === 'string' ? o['endpoint'] : ''
-  if (!endpoint || endpoint.length > 2048 || !endpoint.startsWith('https://')) return null
-  const keys = (o['keys'] && typeof o['keys'] === 'object' ? o['keys'] : {}) as Record<string, unknown>
-  const p256dh = typeof keys['p256dh'] === 'string' ? keys['p256dh'] : ''
-  const auth = typeof keys['auth'] === 'string' ? keys['auth'] : ''
-  if (!/^[\w-]{1,200}$/.test(p256dh) || !/^[\w-]{1,64}$/.test(auth)) return null
-  // base64url 解出来的字节数:未压缩 EC 点 65、auth secret 16。
-  const bytes = (s: string): number => Math.floor((s.length * 3) / 4)
-  if (bytes(p256dh) !== 65 || bytes(auth) !== 16) return null
-  return { endpoint, keys: { p256dh, auth } }
-}
-
 /** 带文本的入参。`max` 之外的一律截断而不是拒绝 —— 少一句话好过整条丢掉。 */
 export function argText(arg: unknown, key = 'text', max = 4000): string {
   if (!arg || typeof arg !== 'object') return ''
@@ -1143,8 +1055,8 @@ export type RemoteClientMsg =
   /**
    * 握手。`since` 是**上次收到的最后一个序号** —— 断线重连时报上来,服务端把之后的补齐。
    *
-   * ⚠️ 重连是**一等路径,不是错误处理**:iOS 会丢弃后台标签页(不只是断 socket),
-   * 锁屏十分钟再打开就是一个全新页面,而这期间 agent 可能干完了一整轮活。
+   * ⚠️ 重连是**一等路径,不是错误处理**:iOS 切后台就会断 socket、久了连进程都收走,
+   * 锁屏十分钟再打开就是一次全新的连接,而这期间 agent 可能干完了一整轮活。
    * 首次连接给 0 / 不给 —— 那时不该补历史(环里那点尾巴是半截,历史归冷底稿)。
    */
   | { t: 'hello'; proto: number; since?: number }
@@ -1174,8 +1086,7 @@ export type RemoteServerMsg =
    * 第一档跑够 {@link RELAY_HEAD_START_MS} 还没赢家、或者第一档提前全灭,才起这一档。
    * 刻意和 `hosts` 分开给 —— 并进去的话它就和直连同时起跑,"备用"这层意思就没了。
    *
-   * ⚠️ 它只对**原生客户端**有意义:网页端只连得上地址栏那一个 origin,拿到别的名字也用不了。
-   *    原生端相反 —— 它可以对 LAN 和 ZeroTier 两个地址**同时握手,谁先成功用谁**
+   * ⚠️ 手机可以对 LAN 和 ZeroTier 两个地址**同时握手,谁先成功用谁**
    *    (在家/公司 LAN 可达时是毫秒级,根本等不到隧道重建)。那份候选名单的来源就是这儿:
    *    配对时 `/pair/claim` 给一份种子,之后每次连上用这个字段刷新 —— 不刷的话,
    *    LAN 那一侧换了网段就再也赛不动了,而那正是赛马要治的场景。

@@ -611,7 +611,7 @@ describe('clock_in 回填', () => {
 })
 
 // ─────────────────────────────────────────────────────────────────────────────
-// delete_task / reassign_clock_entries / add_time_entry —— docs/task-mcp-tools-proposal.md。
+// delete_task / reassign_clock_entries / add_time_entry。
 // 引擎侧的校验/夹取算术在 tasks.test.ts;这里只看**她读到的那段文字**:delete_task 现在是
 // 软删除(进回收站),reassign/add_time_entry 的每条拒绝理由都得让她能如实转告用户下一步该干嘛,
 // 而不是把"挪了 0 条"说成"挪成功了"。

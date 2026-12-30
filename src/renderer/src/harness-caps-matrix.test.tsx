@@ -50,7 +50,7 @@ const api = {
     update: vi.fn(),
     remove: vi.fn(),
     create: vi.fn(),
-    provisionAuthCancel: vi.fn(),
+    provisionAuthCommand: vi.fn(async () => ''),
     onProvisionLog: () => () => {},
     // 版本两格(2026-10-22 加的 `HarnessVersionPanel`)一展开卡片就问这四条。桩少一条的
     // 代价不是"那一段不显示",而是 `undefined(...)` 在一个 async 回调里抛 ⇒ 未捕获的

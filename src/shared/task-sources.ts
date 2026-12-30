@@ -1,34 +1,28 @@
 // 待办「来源」的唯一真值:名字 + 色档 + 那枚图标的几何。
 //
-// 为什么在 shared 而不是在渲染层(2026-08-07 手机端也要画这枚图标时搬过来的):
-// 电脑端和手机端画的必须是**同一枚**图标 —— 一边月历一边 emoji,那不是两种风格,是让人
-// 以为这是两种来源。而两端的渲染方式天差地别(渲染层是 React 组件,手机端是拼 HTML 字符串),
-// 所以这里存的是**几何 + 登记表**,各端只负责把它变成自己的 DOM:
-//   · 渲染层 → src/renderer/src/task-source-glyphs.tsx(JSX)
-//   · 手机端 → glyphMarkup()(下面,返回字符串)
+// 这里存的是**几何 + 登记表**,渲染层只负责把它变成 DOM(src/renderer/src/task-source-glyphs.tsx)。
 //
 // ⚠️ 登记表刻意**不**拆成「数据在这、图标在那」两半 —— `SOURCE_KINDS` 当初就是因为 butler
 // 漏登记、掉进兜底才建的,拆开就是给"两处有一处忘了改"留门。同理,新增一个 kind 只改这一个
 // 文件:`glyph` 是个联合类型,渲染层那张组件表少一枚当场类型报错。
 //
-// ⚠️ 这个模块**不许**有任何依赖(不 import React、不碰 window)—— 手机端的 boundary 单测
-// 只放行 `@shared/*`,而渲染层那边 task-types.ts 也是个"纯 node 环境跑得起来"的 helper。
+// ⚠️ 这个模块**不许**有任何依赖(不 import React、不碰 window)—— 渲染层那边 task-types.ts 是个
+// "纯 node 环境跑得起来"的 helper,它引这里。
 
 // ── 色档 ──────────────────────────────────────────────────────────────────────
 
 /**
- * 来源的色档。存的是**档名**而不是 `var(--info)` 那样的成品颜色 —— 因为有三种用法:
+ * 来源的色档。存的是**档名**而不是 `var(--info)` 那样的成品颜色 —— 因为有两种用法:
  *  * 待办清单/详情:内联 `color`,取 `sourceTint(tone)`;
  *  * 秘书面板「今天」:只能挂 class(`.is-info`),由 CSS 决定颜色 —— 那块玻璃卡是**恒浅**的,
- *    不跟应用主题走,深色主题的 `--info`(提亮过的 #3f8cff)压上去会发虚,所以它有自己的一档;
- *  * 手机端:CSS 变量名是另一套(`--gold` 而不是 `--brand-gold`),也只能挂 class。
+ *    不跟应用主题走,深色主题的 `--info`(提亮过的 #3f8cff)压上去会发虚,所以它有自己的一档。
  * 各处各写一份颜色早晚漂移,所以颜色只有档名这一个真值。
  */
 export type SourceTone = 'info' | 'brand-gold' | 'muted'
 
 // ── 图标几何 ──────────────────────────────────────────────────────────────────
 
-/** 16 网格的画布。两端都照抄它,别各写各的 viewBox(viewBox 必须等于渲染尺寸,给 12/13/14
+/** 16 网格的画布。照抄它,别另写 viewBox(viewBox 必须等于渲染尺寸,给 12/13/14
  *  就等于放弃像素对齐 —— 理由见 ui-shared 的 `Svg` 注释)。 */
 export const GLYPH_BOX = {
   viewBox: '0 0 16 16',
@@ -192,26 +186,4 @@ export function sourceInfo(src: SourceLike | string): SourceInfo {
     tone: isSourceTone(s.tone) ? s.tone : 'muted',
     glyph: isSourceGlyph(s.glyph) ? s.glyph : 'dot'
   }
-}
-
-// ── 字符串渲染(手机端)────────────────────────────────────────────────────────
-
-/**
- * 把一枚图标画成 `<svg>` 标签文本 —— 给拼 HTML 的那一端(手机端 tasks-view)用。
- *
- * 返回值是**可信的静态字符串**(几何全在上面这张表里,没有一个字节来自数据),所以调用处
- * 直接塞进 innerHTML 是对的,不要再 escape —— escape 了就会看到一行 `&lt;svg…`。
- */
-export function glyphMarkup(name: GlyphName, size = 16): string {
-  const body = GLYPH_SHAPES[name]
-    .map((s) => {
-      if (s.el === 'rect') return `<rect x="${s.x}" y="${s.y}" width="${s.width}" height="${s.height}" rx="${s.rx}"/>`
-      if (s.el === 'circle') return `<circle cx="${s.cx}" cy="${s.cy}" r="${s.r}"/>`
-      return `<path d="${s.d}"${s.solid ? ' fill="currentColor" stroke="none"' : ''}/>`
-    })
-    .join('')
-  return (
-    `<svg width="${size}" height="${size}" viewBox="${GLYPH_BOX.viewBox}" fill="none" stroke="currentColor"` +
-    ` stroke-width="${GLYPH_BOX.strokeWidth}" stroke-linejoin="${GLYPH_BOX.strokeLinejoin}" aria-hidden="true">${body}</svg>`
-  )
 }

@@ -62,9 +62,8 @@ export function normalizeUsage(raw: SDKControlGetUsageResponse | undefined): Acc
   // window like Weekly·Fable at 0% vanishes). Windows the server omits stay hidden.
   //
   // `utilization_precise`(一位小数)优先于 `utilization`:后者是**向上取整**的整数(2026-12-05 实测
-  // 99.1 → 100、0.9 → 1),照它显示会在还剩 0.9% 时说「100%」。只有主进程直取 `/api/oauth/usage`
-  // 那份回包带这个字段(usageFromEndpoint 也走这里);SDK `get_usage` 那条路不带(随附 CLI 里搜不到
-  // 这个字段名),于是退回整数 —— 那份会**高报**最多 1%,见 shared/usage.ts 的 pillPct。
+  // 99.1 → 100、0.9 → 1),照它显示会在还剩 0.9% 时说「100%」。旧 CLI 的 `get_usage` 不带这个字段,
+  // 于是退回整数 —— 那份会**高报**最多 1%,见 shared/usage.ts 的 usagePillPct。
   const pct = (w: { utilization: number | null; utilization_precise?: unknown }): number => {
     const p = w.utilization_precise
     return typeof p === 'number' && Number.isFinite(p) ? p : (w.utilization ?? 0)
@@ -78,7 +77,7 @@ export function normalizeUsage(raw: SDKControlGetUsageResponse | undefined): Acc
   push('seven_day_sonnet', 'Weekly · Sonnet', rl.seven_day_sonnet)
   if (Array.isArray(rl.model_scoped)) {
     for (const m of rl.model_scoped) {
-      if (m) windows.push({ key: `model:${m.display_name}`, label: `Weekly · ${m.display_name}`, utilization: m.utilization ?? 0, resetsAt: m.resets_at ?? null })
+      if (m) windows.push({ key: `model:${m.display_name}`, label: `Weekly · ${m.display_name}`, utilization: pct(m), resetsAt: m.resets_at ?? null })
     }
   }
   return { available: true, subscriptionType: sub, windows }

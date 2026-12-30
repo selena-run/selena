@@ -144,7 +144,7 @@ export function scanTranscript(text: string): UsageDigest {
       continue
     }
     // ★ 取**第一条**,不是最后一条:会话过程中 cwd 会跟着 Bash 的 cd 跑(实测同一个会话里出现过
-    //   `…/selena`、`…/selena/e2e`、`…/selena/out/mobile/assets`),只有启动目录才是这个会话属于
+    //   `…/selena`、`…/selena/e2e`、`…/selena/out/renderer/assets`),只有启动目录才是这个会话属于
     //   哪个项目的答案 —— 它也正是日志目录名的来源。
     if (!cwd) {
       const c = entry['cwd']

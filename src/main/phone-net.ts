@@ -71,13 +71,13 @@ export function addressIsUp(address: string, ifaces: IfaceMap): boolean {
 }
 
 /**
- * **对外名字清单** —— Host 白名单、Origin 白名单、CSP 的 connect-src、证书 SAN 全以它为准。
+ * **对外名字清单** —— Host 白名单、Origin 白名单、证书 SAN 全以它为准。
  *
  * 次序有语义:**第一个是 primary**,二维码和状态里的 url 用它。所以域名排在本机地址前面 ——
  * 配了域名就是想让手机认那个名字,把 IP 排前面等于白配。
  *
- * 绑 `0.0.0.0` 时把探测到的本机 IPv4 也收进来,理由是过渡:手机上原来那个指向
- * `https://<某个 IP>:7317` 的主屏图标不该因为"开始用域名"而立刻失效。
+ * 绑 `0.0.0.0` 时把探测到的本机 IPv4 也收进来:手机拿这份清单赛马(welcome 里下发),域名解析
+ * 不出来时还能直接拨 IP。
  */
 export function publicNames(address: string, hostnames: string[], ifaces: IfaceMap): string[] {
   const out = [...hostnames]
@@ -125,8 +125,7 @@ export function isRelayServername(servername: unknown, relayNames: string[]): bo
  *   · `POST /img`(传图)、`/img/<id>`(取图)、`/preview/<票>/…`(HTML 预览)
  *   · `/auth/check`(WS 被拒时分辨"令牌被吊销"还是"网络断了")
  * 刻意**不**放:`/ca.crt`、`/pair/claim`(配对只走二维码里的直连地址,iOS `Pairing.swift`)、
- * `/health`、`/boot.js`、PWA 静态文件和 `/` —— 这些都不鉴权,放在公网上只是让人识别出"这是一台 Selena"。
- * 代价:PWA 不能经中继打开(PWA 已搁置)。
+ * `/health` —— 这些都不鉴权,放在公网上只是让人识别出"这是一台 Selena"。
  *
  * `upgrade` 为真时只认 `/ws`;HTTP 请求那边不认 `/ws`(普通 GET `/ws` 在直连上也只会落到 404)。
  */
@@ -154,8 +153,8 @@ export function checkHostWithRelay(hostHeader: unknown, names: string[], relayHo
   return typeof hostHeader === 'string' && relayAuthorities(relayHosts, port).includes(hostHeader)
 }
 
-/** 中继对应的 origin(CSP connect-src 和 Origin 白名单用)。 */
-export function relayOrigins(relayHosts: string[], port: number): string[] {
+/** 中继对应的 origin(Origin 白名单用)。 */
+function relayOrigins(relayHosts: string[], port: number): string[] {
   return relayAuthorities(relayHosts, port).map((a) => `https://${a}`)
 }
 
@@ -197,8 +196,7 @@ export function expectedOrigin(name: string, port: number): string {
  * Host 头白名单 —— **防 DNS rebinding**。
  *
  * 攻击长这样:你在电脑上访问 evil.com,那个域名的 DNS 短 TTL 之后重新解析到 10.144.8.222,
- * 于是页面里的 JS 就能对我们发**同源**请求。令牌那一关拦得住(他们的 localStorage 是
- * evil.com 的),但 rebinding 是探路的手段,而且以后任何一条忘了鉴权的路由都会因此变成漏洞。
+ * 于是页面里的 JS 就能对我们发**同源**请求。令牌那一关拦得住(令牌在手机的钥匙串里,网页拿不到),但 rebinding 是探路的手段,而且以后任何一条忘了鉴权的路由都会因此变成漏洞。
  * 被重绑的请求 Host 里永远带着攻击者自己的域名,所以逐字比对就够。
  *
  * ⚠️ 必须是**相等**,不是 `includes`、也不是后缀匹配。两种骗法各钉了一个单测:

@@ -85,8 +85,8 @@ async function preflight() {
   } catch (e) {
     return `ssh 进不了 VM(colima 没在跑?):${String(e.message).slice(0, 160)}`
   }
-  const oauth = await vm('test -f "$HOME"/.claude/.oauth-token && echo yes || echo no')
-  if (oauth !== 'yes') return 'VM 内没有 ~/.claude/.oauth-token(P0c 的那次交互式订阅鉴权没做)'
+  const cred = await vm('test -s "$HOME"/.claude/.credentials.json && echo yes || echo no')
+  if (cred !== 'yes') return 'VM 里没登 Claude(没有 ~/.claude/.credentials.json)'
   if (!existsSync(join(process.cwd(), 'dist/harness-node/selena-harness-node.cjs'))) {
     return '没有 dist/harness-node/selena-harness-node.cjs —— 先跑 `npm run build:harness-node`'
   }

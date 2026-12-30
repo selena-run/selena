@@ -3,6 +3,7 @@
 // 这是第 4 期最容易出静默错的一处:少接一段 = 界面看着完整、其实缺了一整轮;
 // 多接一段 = 重复画(pushEvent 不幂等)。两种都不会报错,只会让人觉得"这软件有点不对劲"。
 
+import { OP_FAILED, opErrorText } from './phone-op-error'
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 const state = { tabs: [] as Array<Record<string, unknown>> }
@@ -26,7 +27,11 @@ const pendingSessions: Record<string, string> = {}
 /** 同上,没窗口时生成的智能标题。 */
 const pendingTitles: Record<string, string> = {}
 /** 盘上还没认领的存根(重启之后、窗口开起来之前,只有它们)。 */
-const diskStubs: Record<string, { projectId: string; projectName: string; sessionId?: string; title?: string; createdAt?: string }> = {}
+const diskStubs: Record<string, { projectId: string; projectName: string; sessionId?: string; title?: string; createdAt?: string; past?: { sessionId: string; items: number } }> = {}
+/** 接着某段历史会话的 tab(phone-tabs 的 tabForSession 自己在那边测)。 */
+const tabsBySession: Record<string, { id: string; projectId: string; projectName: string }> = {}
+/** `createRemoteTab` 收到的。 */
+const created: Array<{ want?: string; opts?: Record<string, unknown> }> = []
 vi.mock('./phone-tabs', () => ({
   pendingTabMeta: (id: string) =>
     pendingSessions[id] || pendingTitles[id]
@@ -37,7 +42,15 @@ vi.mock('./phone-tabs', () => ({
   unclaimedRemoteTabIds: () => Object.keys(diskStubs),
   isTabClosing: (id: string) => closed.has(id),
   pruneClosingTabs: () => {},
-  closeRemoteTab: (id: string) => void closed.add(id)
+  closeRemoteTab: (id: string) => void closed.add(id),
+  tabForSession: (sessionId: string) => tabsBySession[sessionId] ?? null,
+  // 和真的一样:开出来的当场就认得出它接着哪段会话。
+  createRemoteTab: (want?: string, opts?: { past?: { sessionId: string } }) => {
+    created.push({ want, opts })
+    const made = { id: `tab-r-${created.length}`, projectId: want ?? '', projectName: '沙丘' }
+    if (opts?.past) tabsBySession[opts.past.sessionId] = made
+    return made
+  }
 }))
 /** 电脑标签条上开着哪几个(渲染层推给主进程的那份副本)。`null` = 还没被告知过。 */
 let openIds: string[] | null = null
@@ -56,20 +69,6 @@ vi.mock('./projects', () => ({
   // "No export is defined on the mock"(单跑不一定复现)。
   remoteHarnessForPath: () => null
 }))
-
-/** 各项目在磁盘上的历史会话(按 dir 索引)—— `listProjectSessions` 就吃它。 */
-const sessions: Record<string, Array<{ id: string; title: string; mtime: number }>> = {}
-vi.mock('./agent', () => ({
-  // ⚠️ 回的是 `SessionListing` 这个**信封**(`{ sessions, error? }`),不是裸数组 —— 远程
-  //    项目读不到时要能把那句人话带出来,而一个裸空数组和"这个项目没聊过"长得一模一样。
-  //    桩退回裸数组的话 `.sessions` 是 undefined,for-of 抛、被 catch 吞成 0 条。
-  listProjectSessions: (dir: string, limit: number, opts?: unknown) => {
-    historyCalls.push({ dir, opts })
-    return Promise.resolve({ sessions: (sessions[dir] ?? []).slice(0, limit) })
-  }
-}))
-/** `listHistory` 逐项目问过谁、带了什么 opts(`ifLive` 那一位靠它钉)。 */
-const historyCalls: Array<{ dir: string; opts?: unknown }> = []
 
 const ring = { entries: [] as Array<{ seq: number; channel: string; payload: unknown }>, gap: false, latest: 0 }
 let watermark = 0
@@ -90,7 +89,21 @@ vi.mock('./fanout', () => ({
  */
 const tabLogs: Record<string, { lines: Array<Record<string, unknown>>; seq: number; coldLen: number } | undefined> = {}
 vi.mock('./tab-log', () => ({
-  tabLog: (id: string) => tabLogs[id] ?? null
+  tabLog: (id: string) => tabLogs[id] ?? null,
+  seedTabLog: (id: string, lines: Array<Record<string, unknown>>) => void (tabLogs[id] = { lines, seq: 0, coldLen: 0 })
+}))
+/** 本机给会话起过的标题(按 sessionId)。 */
+const titles: Record<string, string> = {}
+vi.mock('./session-titles', () => ({ sessionTitles: () => titles }))
+/** 各项目的历史会话(按 dir);`Error` = 那台引擎连不上。 */
+const sessions: Record<string, Array<{ id: string; title: string; mtime: number }> | Error> = {}
+const historyCalls: Array<{ dir: string; opts?: unknown }> = []
+vi.mock('./agent', () => ({
+  listProjectSessions: (dir: string, limit: number, opts?: unknown) => {
+    historyCalls.push({ dir, opts })
+    const got = sessions[dir] ?? []
+    return Promise.resolve(got instanceof Error ? { sessions: [], error: got.message } : { sessions: got.slice(0, limit) })
+  }
 }))
 
 vi.mock('./agent-ipc', () => ({
@@ -150,21 +163,28 @@ const ended: string[] = []
 const { noteBroadcastForBusy, __resetRunBusyForTest } = await import('./run-busy')
 // 同理 run-context 也不 mock:「记忆」读数的真相就是它那张表,喂法同生产(broadcast 里那一行)。
 const { noteBroadcastForContext, __resetRunContextForTest } = await import('./run-context')
-/** CLI 那份 JSONL 记录(按 sessionId 索引)—— `openSession` 走动态 import 吃它。 */
+/** CLI 那份 JSONL 记录(按 sessionId 索引)—— `resumeSession` 和还没认领的存根往前翻时吃它。 */
 const transcripts: Record<string, unknown[] | null> = {}
+/** 让读记录那一步停在半路(连点两下那条用)。 */
+let transcriptHold: Promise<void> | null = null
+const infos: Record<string, { summary?: string; firstPrompt?: string }> = {}
 // 「会话记录」这一整面都归 `session-repo`(B4.5/§5.6:读哪台机器由项目引擎决定,这儿不碰
-// 本机 `~/.claude`)。所以桩也全落在它身上 —— 以前 `openSession` 吃的是 `./transcript` 的
-// `readSessionTranscript`,那条路已经不存在了。
+// 本机 `~/.claude`)。所以桩也全落在它身上。
 //
-// ⚠️ 这四个出口**一个都不能少**:remote-chat 全走动态 import,少一个,用到它的那一整组用例
+// ⚠️ 这几个出口**一个都不能少**:remote-chat 全走动态 import,少一个,用到它的那一整组用例
 //    都以 "No export is defined on the ... mock" 挂掉(mtimesAt 就先踩过一次)。
 //    - countSessionsAt:项目下拉里那个「N 段」
 //    - mtimesAt:`listChats` 给每段历史配时间(空 Map = 没有额外时间戳)
 //    - projectDirForSession:手机只给 sessionId,得先问出它属于哪个项目 ⇒ 有记录就说在 /w/dune
 //    - transcriptAt:真正那份正文;`null` = 这台机器上没这段(和"有记录但空"是两回事)
+//    - sessionInfoAt:接回来时拿它起标题
 /** 枚举类读取带下去的 opts —— 手机端这几条一律该是 `{ifLive:true}`(见文件末那一组)。 */
 const repoOpts: Array<{ fn: string; opts?: unknown }> = []
+class SessionsUnreachable extends Error {}
+/** 「读记录」要抛的东西(节点连不上那条用)。 */
+let transcriptFails: Error | null = null
 vi.mock('./session-repo', () => ({
+  SessionsUnreachable,
   countSessionsAt: (dir: string, opts?: unknown) => {
     repoOpts.push({ fn: 'countSessionsAt', opts })
     return Promise.resolve(dir === '/w/dune' ? 7 : 0)
@@ -174,7 +194,12 @@ vi.mock('./session-repo', () => ({
     return Promise.resolve(new Map<string, number>())
   },
   projectDirForSession: (id: string) => Promise.resolve(id in transcripts ? '/w/dune' : null),
-  transcriptAt: (_dir: string, id: string) => Promise.resolve(transcripts[id] ?? null)
+  transcriptAt: async (_dir: string, id: string) => {
+    await transcriptHold
+    if (transcriptFails) throw transcriptFails
+    return transcripts[id] ?? null
+  },
+  sessionInfoAt: (_dir: string, id: string) => Promise.resolve(infos[id] ?? null)
 }))
 
 const {
@@ -186,8 +211,8 @@ const {
   modelsForChat,
   openChat,
   openChatServed,
-  openSession,
   projectIdForTab,
+  resumeSession,
   sendToChat,
   setChatOptions
 } = await import('./phone-chat')
@@ -214,7 +239,9 @@ beforeEach(() => {
   for (const k of Object.keys(pendingTitles)) delete pendingTitles[k]
   for (const k of Object.keys(diskStubs)) delete diskStubs[k]
   closed.clear()
-  for (const k of Object.keys(transcripts)) delete transcripts[k]
+  for (const o of [transcripts, infos, titles, sessions, tabsBySession]) for (const k of Object.keys(o)) delete (o as Record<string, unknown>)[k]
+  created.length = 0
+  historyCalls.length = 0
   sent.length = 0
   sentOpts.length = 0
   sentResumeIfGone.length = 0
@@ -222,9 +249,7 @@ beforeEach(() => {
   ended.length = 0
   __resetRunBusyForTest()
   __resetRunContextForTest()
-  for (const k of Object.keys(sessions)) delete sessions[k]
   repoOpts.length = 0
-  historyCalls.length = 0
   for (const k of Object.keys(tabLogs)) delete tabLogs[k]
 })
 
@@ -379,7 +404,7 @@ describe('打开一段', () => {
   })
 
   // ★ 打开只给最后一屏,而且要说得出"这一屏从第几条起" —— 那个数就是往前翻的游标。
-  //   用户 2026-08-13 报的是"PWA 上翻不到出问题时的记录":那时只给最后 200 行,而且**没有**
+  //   用户 2026-08-13 报的是"手机上翻不到出问题时的记录":那时只给最后 200 行,而且**没有**
   //   任何往前翻的路子(4300 条的对话只看得到 4.7%)。
   it('★ 长对话只给最后一屏,游标指着这一屏的起点', () => {
     const log = Array.from({ length: 900 }, (_, i) => ({ kind: 'user', text: `第 ${i} 句` }))
@@ -636,17 +661,6 @@ describe('★ 回包带"已经补到哪个序号"', () => {
     ring.latest = 7
     expect(openChat('t9')).toMatchObject({ lines: [], seq: 7 })
   })
-
-  it('历史只读快照也带(那道门在这条路上也要有个不误伤的坐标)', async () => {
-    transcripts['s1'] = [{ kind: 'user', text: '上周那段' }]
-    ring.latest = 5
-    expect(await openSession('s1')).toMatchObject({ id: 's1', seq: 5 })
-  })
-
-  it('历史那段按归属目录认项目名', async () => {
-    transcripts['s1'] = [{ kind: 'user', text: '上周那段' }] // projectDirForSession 桩 ⇒ /w/dune
-    expect((await openSession('s1')).projectName).toBe('沙丘')
-  })
 })
 
 // ── 再往前翻 ────────────────────────────────────────────────────────────────
@@ -720,7 +734,7 @@ describe('往前翻一页(权威日志那条路)', () => {
     const lines = Array.from({ length: 1000 }, (_, i) => ({ who: 'her', text: `第 ${i} 行` }))
     state.tabs = [{ id: 't1', title: 'a', projectId: 'p', log: [{ kind: 'user', text: '冷底稿只有一条,不该被翻到' }] }]
     tabLogs['t1'] = { lines, seq: 1, coldLen: 1 }
-    const got = await earlierChat('t1', 600, false, true)
+    const got = await earlierChat('t1', 600, true)
     expect(got.lines).toHaveLength(400) // MORE_PAGE
     expect(got.lines[0]).toEqual({ who: 'her', text: '第 200 行' })
     expect(got.lines.at(-1)).toEqual({ who: 'her', text: '第 599 行' })
@@ -736,7 +750,7 @@ describe('往前翻一页(权威日志那条路)', () => {
     const cold = Array.from({ length: 200 }, (_, i) => ({ kind: 'user', text: `冷底稿第 ${i} 句` }))
     state.tabs = [{ id: 't1', title: 'a', projectId: 'p', log: cold }]
     tabLogs['t1'] = { lines, seq: 1, coldLen: 200 }
-    const got = await earlierChat('t1', 0, false, true)
+    const got = await earlierChat('t1', 0, true)
     // 保守公式:coldLen(200) - 日志行数(50) = 150 ⇒ 冷底稿 [0, 150)
     expect(got.lines).toHaveLength(150)
     expect(got.lines.at(-1)!.text).toBe('冷底稿第 149 句')
@@ -748,16 +762,9 @@ describe('往前翻一页(权威日志那条路)', () => {
     const cold = Array.from({ length: 10 }, (_, i) => ({ kind: 'user', text: `冷底稿第 ${i} 句` }))
     state.tabs = [{ id: 't1', title: 'a', projectId: 'p', log: cold }]
     tabLogs['t1'] = { lines: [{ who: 'her', text: '上一段对话留下的话' }], seq: 1, coldLen: 500 }
-    const got = await earlierChat('t1', 10, false, true)
+    const got = await earlierChat('t1', 10, true)
     expect(got.lines).toEqual([])
     expect(got.isLogCursor).toBe(false)
-  })
-
-  it('历史会话(history=true)不受日志桩影响 —— 那条路读的是 CLI 的 JSONL', async () => {
-    transcripts['s1'] = Array.from({ length: 10 }, (_, i) => ({ kind: 'user', text: `历史第 ${i} 句` }))
-    tabLogs['s1'] = { lines: [{ who: 'her', text: '这不该出现' }], seq: 1, coldLen: 0 }
-    const got = await earlierChat('s1', 10, true, true)
-    expect(got.lines.some((l) => l.text === '这不该出现')).toBe(false)
   })
 })
 
@@ -940,41 +947,6 @@ describe('projectIdForTab —— mention.resolve 靠它认项目根', () => {
 })
 
 
-describe('以前的对话:选了项目就只翻那一个', () => {
-  // ★ 用户实测报的:「选择项目之后的历史会话当然要只显示该项目的」。
-  //   ⚠️ 这条筛**必须在这一层**,不能让手机拿全部再自己筛:分页是按条数给的,而某个项目
-  //   可能占了最近的绝大多数(实测:一个项目 227 段,另两个各二十来段)—— 前 30 条里
-  //   可能只有 3 条是你选的那个,屏幕上就只有 3 条,点「再翻」也几乎不动。
-  beforeEach(() => {
-    sessions['/w/dune'] = [
-      { id: 's-dune-1', title: '沙丘那段', mtime: 3000 },
-      { id: 's-dune-2', title: '沙丘另一段', mtime: 1000 }
-    ]
-    sessions['/w/other'] = [{ id: 's-other-1', title: '别的项目那段', mtime: 2000 }]
-  })
-
-  it('不给 projectId = 全部,按时间混排', async () => {
-    expect((await listHistory(30)).map((h) => h.id)).toEqual(['s-dune-1', 's-other-1', 's-dune-2'])
-  })
-
-  it('给了 projectId 就只有那个项目的', async () => {
-    const rows = await listHistory(30, 'p')
-    expect(rows.map((h) => h.id)).toEqual(['s-dune-1', 's-dune-2'])
-    // 每一行都带着自己的项目(界面靠它决定要不要标项目名)
-    expect(rows.every((h) => h.projectId === 'p' && h.projectName === '沙丘')).toBe(true)
-  })
-
-  it('分页是在那个项目里分的(不是先取全部再筛,那样这一页会几乎是空的)', async () => {
-    // 「别的项目」的那段比沙丘的第二段新 —— 全局前 2 条是 [s-dune-1, s-other-1],
-    // 先取全部再筛的话选中沙丘只会剩 1 条。按项目翻则实实在在给 2 条。
-    expect((await listHistory(2, 'p')).map((h) => h.id)).toEqual(['s-dune-1', 's-dune-2'])
-  })
-
-  it('认不出的 projectId 退回全部 —— 不是筛出一个空列表(那会被读成"这个项目没有历史")', async () => {
-    expect((await listHistory(30, '不存在的项目')).length).toBe(3)
-  })
-})
-
 describe('列表只算尾巴', () => {
   // ★ 以前对每个 tab 都 `linesFromLog(整份日志)`,只为取一行摘要 —— 几十段对话
   //   × 每段几百条,白算一遍。用户实测「会话页等超时了」就是这一类。
@@ -1033,8 +1005,8 @@ describe('关掉一段', () => {
 
 // ── 手机端的枚举一律 ifLive ────────────────────────────────────────────────────────
 //
-// 2026-08-26 用户实测:「PWA 模式下看不到历史会话,显示超时」。真因不在手机那侧 ——
-// `chat.list` / `chat.history` 是**按项目扇出**的,而那天有台 colima 引擎离线:每个绑在它
+// 2026-08-26 用户实测:手机上的列表显示超时。真因不在手机那侧 ——
+// `chat.list` 是**按项目扇出**的,而那天有台 colima 引擎离线:每个绑在它
 // 上面的项目各触发一次 `ensureColimaNode`,ssh 立刻 255 退出、却还要白等 pollHealth 的
 // ~12 秒。两个远程项目串起来 23 秒,而 `chat.list` 在手机端只有 10 秒预算 ⇒ 整份列表红掉。
 //
@@ -1059,17 +1031,118 @@ describe('★ 枚举不许把睡着的引擎叫起来(ifLive)', () => {
     expect(repoOpts.filter((c) => c.fn === 'mtimesAt').map((c) => c.opts)).toEqual([{ ifLive: true }, { ifLive: true }])
   })
 
-  // ★ 这一条是**两档**,不是一个开关:顶栏点定了某个项目 = 明确说"我要看这个",那一趟
-  //   等得起(`askSlow` 有 60 秒),把引擎叫起来是对的;而"全部项目"那一趟是扇出扫描,
-  //   一台离线引擎就够把这一屏拖红。
-  it('★ 全部项目 ⇒ ifLive;点定了某个项目 ⇒ 允许拉起', async () => {
-    sessions['/w/dune'] = [{ id: 's-1', title: '一', mtime: 3 }]
-    sessions['/w/other'] = [{ id: 's-2', title: '二', mtime: 2 }]
+  // 点定了某个项目 = 明确说"我要看这个",等得起;全部项目那一趟是扇出扫描,一台离线引擎就够拖垮整屏。
+  it('★ 历史:全部项目 ⇒ ifLive;点定了某个项目 ⇒ 允许拉起', async () => {
     await listHistory(30)
     expect(historyCalls.map((c) => c.opts)).toEqual([{ ifLive: true }, { ifLive: true }])
     historyCalls.length = 0
     await listHistory(30, 'p')
     expect(historyCalls).toEqual([{ dir: '/w/dune', opts: { ifLive: false } }])
+  })
+})
+
+describe('历史会话:列出来', () => {
+  beforeEach(() => {
+    sessions['/w/dune'] = [
+      { id: 's-dune-1', title: '沙丘那段', mtime: 3000 },
+      { id: 's-dune-2', title: '', mtime: 1000 }
+    ]
+    sessions['/w/other'] = [{ id: 's-other-1', title: '别的项目那段', mtime: 2000 }]
+  })
+  const ids = async (limit: number, projectId?: string): Promise<string[]> =>
+    (await listHistory(limit, projectId)).sessions.map((h) => h.id)
+
+  it('不给 projectId = 全部,按时间混排;没标题的有个说法', async () => {
+    const got = await listHistory(30)
+    expect(got.sessions.map((h) => h.id)).toEqual(['s-dune-1', 's-other-1', 's-dune-2'])
+    expect(got.sessions[2]!.title).toBe('(没有标题)')
+    expect(got).not.toHaveProperty('unreachable')
+  })
+
+  it('分页在那个项目里分,不是先取全部再筛', async () => {
+    // 全局前 2 条是 [s-dune-1, s-other-1],先取再筛的话选中沙丘只剩 1 条。
+    expect(await ids(2, 'p')).toEqual(['s-dune-1', 's-dune-2'])
+  })
+
+  it('认不出的 projectId 退回全部,不筛出一个空列表', async () => {
+    expect(await ids(30, '不存在的项目')).toHaveLength(3)
+  })
+
+  it('★ more:正好够 limit 条时说没有了,多一条才说有', async () => {
+    expect((await listHistory(3)).more).toBe(false)
+    const got = await listHistory(2)
+    expect(got.sessions).toHaveLength(2)
+    expect(got.more).toBe(true)
+  })
+
+  it('★ 一台引擎连不上:别的照列,连不上的那个项目点名', async () => {
+    sessions['/w/other'] = new Error('连不上')
+    const got = await listHistory(30)
+    expect(got.sessions.map((h) => h.id)).toEqual(['s-dune-1', 's-dune-2'])
+    expect(got.unreachable).toEqual(['别的项目'])
+  })
+})
+
+describe('历史会话:接回来接着聊', () => {
+  const log = [{ kind: 'user', text: '上周那句' }, { kind: 'token-count', tokens: 3 }, { kind: 'assistant', text: '上周的回答' }]
+
+  it('★★ 开一条标签页:归到那段会话的项目,带着会话 id 和记录条数;打开就看得见旧内容', async () => {
+    transcripts['s1'] = log
+    infos['s1'] = { firstPrompt: '上周那句' }
+    const made = await resumeSession('s1')
+    expect(created).toEqual([{ want: 'p', opts: { title: '上周那句', past: { sessionId: 's1', items: 3 } } }])
+    // 存根那一头是桩,这里只接上"它现在认得出来"。
+    diskStubs[made.id] = { projectId: 'p', projectName: '沙丘', sessionId: 's1', past: { sessionId: 's1', items: 3 } }
+    expect(openChat(made.id).lines.map((l) => l.text)).toEqual(['上周那句', '上周的回答'])
+    await sendToChat(made.id, '接着说')
+    expect(sentResumeIfGone).toEqual(['s1'])
+  })
+
+  it('标题先用本机起过的那个;都没有就不带', async () => {
+    transcripts['s1'] = transcripts['s2'] = log
+    titles['s1'] = '起过的名字'
+    infos['s1'] = { summary: '摘要' }
+    await resumeSession('s1')
+    await resumeSession('s2')
+    expect(created[0]!.opts!['title']).toBe('起过的名字')
+    expect(created[1]!.opts).not.toHaveProperty('title')
+  })
+
+  it('★ 已经有标签页接着它 ⇒ 回那一条,不另开', async () => {
+    transcripts['s1'] = log
+    tabsBySession['s1'] = { id: 'tab-7', projectId: 'p', projectName: '沙丘' }
+    expect(await resumeSession('s1')).toEqual({ id: 'tab-7', projectId: 'p', projectName: '沙丘' })
+    expect(created).toEqual([])
+  })
+
+  it('★★ 连点两下 ⇒ 只开一条', async () => {
+    transcripts['s1'] = log
+    let release = (): void => {}
+    transcriptHold = new Promise((r) => (release = r))
+    // 第二下落在第一下读记录的半路上:那会儿还没有标签页可回。
+    const first = resumeSession('s1')
+    await new Promise((r) => setTimeout(r, 5))
+    const second = resumeSession('s1')
+    await new Promise((r) => setTimeout(r, 5))
+    expect(created).toEqual([])
+    release()
+    transcriptHold = null
+    expect((await second).id).toBe((await first).id)
+    expect(created).toHaveLength(1)
+  })
+
+  // 断言的是**手机上看到的那句**(过一遍 `opErrorText`):普通 `Error` 到不了手机,只剩一句兜底。
+  it('★ 接不回来 ⇒ 手机上说得清为什么,不开空标签;不是我们写的话不过网', async () => {
+    const shown = (id: string): Promise<string> => resumeSession(id).then(() => '接上了', opErrorText)
+    expect(await shown('没有这段')).toContain('没找到')
+    transcripts['s1'] = null
+    expect(await shown('s1')).toContain('不在了')
+    transcriptFails = new SessionsUnreachable('读不到节点「vm」上的会话记录')
+    expect(await shown('s1')).toBe('读不到节点「vm」上的会话记录')
+    transcriptFails = new Error("ENOENT: open '/Users/x'")
+    expect(await shown('s1')).toBe(OP_FAILED)
+    transcriptFails = null
+    expect(created).toEqual([])
   })
 })
 
@@ -1126,7 +1199,7 @@ describe('往前翻到底(照客户端那条循环跑)', () => {
     let cursor = opened.cursor
     let isLog = opened.isLogCursor === true
     for (let i = 0; i < 50 && more(cursor, isLog); i++) {
-      const got = await earlierChat(id, cursor, false, isLog)
+      const got = await earlierChat(id, cursor, isLog)
       const page = got.lines as unknown as Array<Record<string, unknown>>
       // 翻不动了就停 —— 死循环比断言失败难查得多。
       if (!page.length && got.cursor === cursor && (got.isLogCursor === true) === isLog) break
@@ -1251,7 +1324,20 @@ describe('还没认领的存根(重启后开窗前)', () => {
   it('往前翻也认它(日志游标那条路)', async () => {
     diskStubs['tab-r-1'] = { projectId: 'p', projectName: '沙丘' }
     tabLogs['tab-r-1'] = { lines: Array.from({ length: 5 }, (_, i) => ({ who: 'me', text: `第 ${i} 句` })), seq: 0, coldLen: 0 }
-    expect((await earlierChat('tab-r-1', 3, false, true)).lines.map((l) => l.text)).toEqual(['第 0 句', '第 1 句', '第 2 句'])
+    expect((await earlierChat('tab-r-1', 3, true)).lines.map((l) => l.text)).toEqual(['第 0 句', '第 1 句', '第 2 句'])
+  })
+
+  it('★★ 接回来的历史:日志里没垫下的更早那截,从会话记录里翻出来,不重不漏', async () => {
+    transcripts['s-old'] = Array.from({ length: 1000 }, (_, i) => ({ kind: 'user', text: `第 ${i} 句` }))
+    diskStubs['tab-r-1'] = { projectId: 'p', projectName: '沙丘', sessionId: 's-old', past: { sessionId: 's-old', items: 1000 } }
+    tabLogs['tab-r-1'] = { lines: Array.from({ length: 800 }, (_, i) => ({ who: 'me', text: `第 ${i + 200} 句` })), seq: 0, coldLen: 0 }
+    const got = await earlierChat('tab-r-1', 0, true)
+    expect(got.lines).toHaveLength(200)
+    expect(got.lines.at(-1)!.text).toBe('第 199 句')
+    expect(got.isLogCursor).toBe(false)
+    // 对照:不是接回来的那种存根没有会话记录可翻。
+    diskStubs['tab-r-1'] = { projectId: 'p', projectName: '沙丘', sessionId: 's-old' }
+    expect((await earlierChat('tab-r-1', 0, true)).lines).toEqual([])
   })
 
   it('★ 说话:接存根上记的会话,项目用存根的', async () => {

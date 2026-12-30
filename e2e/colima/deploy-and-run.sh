@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # H4e 端到端一键跑法(在 mac 宿主执行):构建 bundle → 推进 colima VM 内部磁盘 → VM 内单会话跑通。
 #
-# 前置:① colima 正在跑(`colima status`);② VM 内已完成 Claude 订阅鉴权,token 落在
-#       ~/.claude/.oauth-token(P0c 那一步);③ VM 里 node v22.x。
+# 前置:① colima 正在跑(`colima status`);② VM 里登过 Claude
+#       (`claude auth login --claudeai`,落 ~/.claude/.credentials.json);③ VM 里 node v22.x。
 #
 # 为什么 `cat >` 而不是绑挂:代码必须落在 VM **内部磁盘**(ext4)才快、才不受宿主文件扫描影响;virtiofs
 # 绑挂进来的文件仍在宿主 FS 上,每次 open 仍要过宿主那一层,等于没搬(设计文档 §4 / COLIMA §9)。

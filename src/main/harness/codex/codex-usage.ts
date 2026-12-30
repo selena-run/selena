@@ -76,7 +76,7 @@ export function codexAccountUsage(snap: RateLimitSnapshot | null, now: number): 
     })
   }
   if (windows.length === 0) return { available: false, subscriptionType: null, windows: [] }
-  // 不填 fetchedAt:那一格在 AccountUsage 里专指「主进程直取 claude.ai」的权威快照,Codex 这份不是。
+  // 不填 fetchedAt:那一格在 AccountUsage 里专指「Claude Code 自己记下的那份」权威快照,Codex 这份不是。
   return { available: true, subscriptionType: snap.planType && snap.planType !== 'unknown' ? snap.planType : null, windows }
 }
 

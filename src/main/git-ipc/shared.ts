@@ -145,7 +145,7 @@ export function forgetIsRepo(dir: string): void {
  * ── 路径约定(B2/B9/B16,2026-11-07)────────────────────────────────────────────
  * 交给 `fn` 的 `dir` 是**仓库根**(show-toplevel),不是项目目录;于是 git 通道的**所有路径参数
  * 一律按仓库根相对**解释 —— 和 `status --porcelain` 吐出来的路径、`HEAD:<path>` 的解析基准是
- * 同一个。这是 DECISIONS 08-12 那条「cwd 用仓库根」的定案落到每一条整文件通道上。
+ * 同一个。「cwd 用仓库根」这条约定对每一条整文件通道都成立。
  *
  * 之前 cwd 是项目目录,子目录项目(monorepo 里把 `<repo>/pkg/web` 当项目打开)里同一条通道
  * 同时用着两套基准:pathspec(`-- p`)按 cwd 解析、`HEAD:p` 按仓库根解析、porcelain 输出又是

@@ -5,13 +5,8 @@
 // 在这之前,每个要提醒你的地方都自己写两行:`emitNotice(...)` 记进 🔔,`systemNotify(...)`
 // 弹一张系统横幅。两行各拼一遍标题正文,而且**彼此不认识** —— 于是同一件事在你眼前出现两次,
 // 你要点两次才消得掉(而点系统横幅那次压根不回写任何状态,见 notify.ts 的 click)。
-// `push-stuck.ts` 文件头早就把这笔账记下来了:
 //
-//   > 真要给它们也加推送的话,正确做法是先把那 4 处的 `emitNotice`+`systemNotify`
-//   > **收成一个函数**、在那一个函数里加,别在这里加第五条扇出 ——
-//   > 本仓已经为「两条并行的路」付过学费。
-//
-// 这个文件就是那个函数。收成一处之后,"同一件事"才有了一个**能被两个面共用的名字**
+// 这个文件把两行收成一个函数。收成一处之后,"同一件事"才有了一个**能被两个面共用的名字**
 // (`key`),而那个名字正是「你点掉一个、别处跟着暗」的全部实现基础。
 //
 // 约定由 notify.test.ts 的源码测试守着:整个 src/main 里 `systemNotify(` 只许出现在
@@ -20,11 +15,10 @@
 import { emitNotice } from './butler'
 import { systemNotify } from './notify'
 import type { NavTarget } from '../shared/nav'
-import { eventAckLink } from '../shared/card-link'
 
 export interface NotifyEventInput {
   /**
-   * 这条通知说的是**哪件事** —— 同一件事的所有出口(🔔 / 系统横幅 / 以后的手机推送)共用它。
+   * 这条通知说的是**哪件事** —— 同一件事的所有出口(🔔 / 系统横幅)共用它。
    *
    * 命名沿用 `AttentionItem.id` 那一套(`<domain>:<subject>[:<detail>]`),已有的直接用:
    *   `meeting:<taskId>` / `task:<taskId>:<which>:<ts>` / `lark:<chatId>:<messageId>` /
@@ -73,17 +67,6 @@ export interface NotifyEventInput {
    * ⚠️ 不是"让人随手关掉打扰"的开关。默认值是弹,改它要有上面两条之一。
    */
   banner?: boolean
-  /**
-   * 要不要顺带推给已连的手机。**默认不推**,今天没有任何调用点打开它。
-   *
-   * 为什么做了却不默认打开:推给手机 = 在他兜里震一下,而这份判断今天已经有了一套更好的
-   * 判据(`push-stuck.ts` 的「他在不在电脑前」+ 只推那些真的卡住等人答的东西)。把
-   * **每一条**通知都推过去是另一个产品决定,不该由这次"把通知关联起来"的改动顺手做掉。
-   *
-   * 打开它之后白拿的东西:`tag` 填的就是 `key`,于是同一件事在手机通知中心里**互相顶掉**
-   * 而不是堆成一串;点开它会回传一次 ack(`notify.ack` 远程 op),电脑上那四个出口一起跟上。
-   */
-  phone?: boolean
 }
 
 /**
@@ -99,32 +82,8 @@ export function notifyEvent(ev: NotifyEventInput): void {
     // 见 attentionItem 的注释:这一格填错是静默失效,所以判据只有这一处,不散开写。
     src: ev.attentionItem ? ev.key : undefined
   })
-  if (ev.phone) pushToPhones(ev)
   if (ev.banner === false) return
   systemNotify({ title: ev.title, body: ev.body, target: ev.target, eventKey: ev.key })
-}
-
-/**
- * 推给已连的手机。全程吞异常、惰性 import —— 照抄 `push-stuck.ts` 的 `fire()`,理由一模一样:
- *  · 推送发不出去从来不该连带弄坏发它的那件事(到点提醒、她的 push_notice……);
- *  · `push-notify` 底下绕得回 tasks/butler,顶层引的症状是整个 app 起不来、一行错都不打。
- */
-function pushToPhones(ev: NotifyEventInput): void {
-  void (async () => {
-    try {
-      const { notifyPhones } = await import('./push-notify')
-      await notifyPhones({
-        title: ev.title,
-        body: ev.body,
-        // 同一件事互相顶掉(`Notice.tag` 那个字段本来就是为这个留的)。
-        tag: ev.key,
-        // 点开它 = 我回应了这件事 → 手机端读出这个 key,回传一次 `notify.ack`。
-        url: eventAckLink(ev.key)
-      })
-    } catch (e) {
-      console.warn('[notify] 推给手机没发出去:', (e as Error).message)
-    }
-  })()
 }
 
 /** 现铸一个 key 用的流水号。进程内单调,够了 —— 它只要在"这一次调用"里两个面一致。 */

@@ -7,7 +7,7 @@
 // 里逐字重复(密钥盒读写这一层,不是每份文件自己存的那个具体形状)。这里只收口这一层:
 // `userData/<filename>` 这份 JSON 文件「按 secret-box 加密」的读/写/单值解密,**不管文件里
 // 装的是什么形状**(有的是 `Record<string,string>` 的密钥表,phone-store.ts 是一个带
-// pepper/tokens/vapid/pushSubs 字段的结构体)——那是每个消费者自己的 `coerce`,不下沉。
+// pepper/tokens 字段的结构体)——那是每个消费者自己的 `coerce`,不下沉。
 //
 // 纯粹的实现下沉:5 处消费者原来的行为(报错文案、fail-closed 判据、"解不开当作没有"的
 // 静默降级)一个字都没改,只是抽出来一处写。

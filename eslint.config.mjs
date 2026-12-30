@@ -244,17 +244,5 @@ export default tseslint.config(
       // ⚠️ 上面那条同名的 `off` 写在 `**/*.{ts,tsx}` 块里,够不到 `.cjs` —— 得在这儿再关一次。
       '@typescript-eslint/no-require-imports': 'off'
     }
-  },
-
-  // ── 手机端 public/ 下的裸 JS(SW 探针)──────────────────────────────────────
-  // 这些文件被 vite **原样复制**进产物,所以既不是 .ts、也不在任何 tsconfig 里 ——
-  // 上面那块 `**/*.{ts,tsx}` 的 globals 够不到它们,不给这一块就是一片 `no-undef`。
-  // `serviceworker` 那份 globals 是为 `self.addEventListener` 给的(SW 里没有 window)。
-  {
-    files: ['src/mobile/public/**/*.js'],
-    languageOptions: {
-      parserOptions: { ecmaVersion: 2023, sourceType: 'script' },
-      globals: { ...globals.browser, ...globals.serviceworker }
-    }
   }
 )

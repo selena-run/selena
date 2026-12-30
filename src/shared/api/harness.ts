@@ -314,7 +314,7 @@ export interface HarnessProbe {
  *  · `tooling`  —— 只读探测:工具装了没、这个 profile 的 VM 什么状态、宿主 ssh-agent 里有 key 吗
  *  · `vm`       —— `colima start`(分钟级,输出流式回来)
  *  · `runtime`  —— VM 里装 node / Claude CLI / 执行节点依赖,顺带把 apt 和 npm 指到国内源
- *  · `auth`     —— VM 内 `claude auth login`:先拿 URL、人去 mac 浏览器授权、再把 code 粘回来(只有 Claude 节点有这一步)
+ *  · `auth`     —— 给一条登录命令,人在自己的终端里跑完,再用 `claude auth status` 验收(只有 Claude 节点有这一步)
  *  · `node`     —— 推 bundle + 起隧道 + 等 health(复用运行时那条 `ensureColimaNode`)
  *
  * ⚠️ 这个 union 的字面顺序只是给人读的,**人按按钮的真实顺序在渲染层的 `PROVISION_STEPS`**
@@ -328,7 +328,7 @@ export interface HarnessProbe {
  * ⚠️ `auth` 排在 `node` **前面**(同日改)。补了 `runtime` 之后 `auth` 的 `command not found` 好了,
  *    但 `node` 的「没有 Claude 凭据」还在 —— 因为那个报错的原因从来不是"什么都没装",而是
  *    **两步的依赖方向被排反了**:`node` 硬依赖 `auth` 的产出(`.credentials.json`),`auth` 却不
- *    依赖 `node` 的任何东西(它只裸 ssh 跑一条 CLI)。原来的补法是让 UI 事后提示「你该先跑后面
+ *    依赖 `node` 的任何东西(只要 ssh 进得去)。原来的补法是让 UI 事后提示「你该先跑后面
  *    那步」,于是向导按顺序把人领进一个必然失败的步骤,再指回去 —— 而提示里的编号和界面上的
  *    对不上,人在两步之间绕圈。顺序摆对之后那段提示只剩一个用途:接住**跳着点**的人。
  */
@@ -403,13 +403,6 @@ export interface ProvisionResult {
   tooling?: ProvisionTooling
   /** 只有第 ③ 步成功时带:节点自己报的沙箱根(远程项目的目录必须落其内)。 */
   cwdRoot?: string | null
-  /**
-   * 只有 `provisionAuthStart` 成功时带:要人在 **mac 浏览器**里打开的那个授权地址。
-   *
-   * 回调落在 `platform.claude.com`(实测)⇒ VM 不需要浏览器、不需要入站端口、不需要再开一条
-   * 端口转发。所以这一步的形状就是「我给你 URL,你把 code 粘回来」,而不是本机常见的自动跳转。
-   */
-  authUrl?: string
   /** 只有 `provisionAuthStatus` 带:`claude auth status` 的解析结果(这是向导的验收闸)。 */
   authStatus?: { loggedIn: boolean; authMethod: string }
 }
@@ -613,35 +606,29 @@ export interface HarnessApi {
    * ③ VM 里装运行时:node(国内镜像下 tarball)、Claude CLI、执行节点的依赖,顺带把 apt 和 npm
    * 指到国内源。**幂等**——每一段先探再装,重跑只补上次没装完的那截。
    *
-   * ⚠️ 这一步是 2026-08-25 补的。在它之前,`colima start` 建出来的空 Ubuntu 直接进 ④ 会报
-   *    「没有 Claude 凭据」、进 ⑤ 会报 `claude: command not found` —— 向导根本建不出一台能用的引擎。
+   * ⚠️ 这一步是 2026-08-25 补的。在它之前,`colima start` 建出来的空 Ubuntu 里既没有 node 也没有
+   *    `claude`,后面两步都会失败 —— 向导根本建不出一台能用的引擎。
    */
   provisionRuntime: (harnessId: string) => Promise<ProvisionResult>
   /**
-   * ④ 装执行节点(复用运行时那条 `ensureColimaNode`,不是另一套)。
+   * ⑤ 装执行节点(复用运行时那条 `ensureColimaNode`,不是另一套)。
    *
-   * ⚠️ VM 里还没有 Claude 凭据时**这一步就该失败** —— 那不是 bug,第 ⑤ 步就是去解决它。
-   *    所以 UI 在 `reason` 里看到凭据字样时,该做的是先走 ⑤ 再回来重跑 ④,而不是报「装不上」。
+   * ⚠️ VM 里还没有 Claude 凭据时**这一步就该失败** —— 那不是 bug,第 ④ 步就是去解决它。
+   *    所以 UI 在 `reason` 里看到凭据字样时,该做的是先走 ④ 再回来重跑 ⑤,而不是报「装不上」。
    */
   provisionNode: (harnessId: string) => Promise<ProvisionResult>
   /**
-   * ⑤a VM 内起 `claude auth login --claudeai`,拿回 `authUrl` 让人在 **mac 浏览器**里授权。
-   *
-   * 那个 ssh 子进程会**留在 main 里等着**(有 5 分钟 TTL),因为下一步要往它的 stdin 里粘 code。
-   * 再调一次会先把上一条杀掉:两条 login 抢同一个 `~/.claude/` 只会换出一句看不懂的失败。
+   * ④ 登录那台 VM 里 Claude 的命令(一整行 ssh),人拿去自己的终端里跑 —— Selena 不经手登录。
+   * 不是 colima 节点时是空串。
    */
-  provisionAuthStart: (harnessId: string) => Promise<ProvisionResult>
-  /** ④b 把浏览器给的 code 交给那条在等的进程。输出里那份**回显的 code 会被抹掉**才回来。 */
-  provisionAuthCode: (harnessId: string, code: string) => Promise<ProvisionResult>
+  provisionAuthCommand: (harnessId: string) => Promise<string>
   /**
-   * ④c 验收:`claude auth status`。**`ok` 为 true 才算这台引擎建完了。**
+   * ④ 的验收:`claude auth status`。**`ok` 为 true 才算这台引擎建完了。**
    *
    * 它刻意**不**顺手试「能不能真答出一句话」—— 那要花一次真实回合(实测 7s / $0.04)并记进
    * 用户的套餐窗口。真说话由人自己在项目里发第一句。
    */
   provisionAuthStatus: (harnessId: string) => Promise<ProvisionResult>
-  /** 取消这台在途的授权会话(向导关掉/切走时调,幂等)。别在系统里留一条等着粘 code 的 ssh。 */
-  provisionAuthCancel: (harnessId: string) => Promise<void>
   /** 订某一步的实时输出。返回退订函数(**组件卸载必须调** —— 不然向导开一次多一个监听)。 */
   onProvisionLog: (cb: (e: ProvisionLogEvent) => void) => () => void
 }

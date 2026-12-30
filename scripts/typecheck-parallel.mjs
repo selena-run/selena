@@ -1,21 +1,20 @@
 // ─────────────────────────────────────────────────────────────────────────────
-// typecheck-parallel —— 4 个 tsconfig(node/web/mobile/ios)并发跑,而不是 `&&` 串起来。
+// typecheck-parallel —— 几个 tsconfig(node/web/ios/plugins)并发跑,而不是 `&&` 串起来。
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// 原来 `npm run typecheck` 是 `typecheck:node && typecheck:web && typecheck:mobile`——
-// 三个互不相干的 tsc 进程,却硬串成前一个全绿才敢起下一个。三份加起来的时间是三份之和,
-// 而三台 tsc 各自吃的是不同的 tsconfig(main / renderer / mobile 三棵互不重叠的源码树),
+// 串成 `a && b && c` 的话,几个互不相干的 tsc 进程要等前一个全绿才敢起下一个,时间是几份之和;
+// 而它们各自吃的是不同的 tsconfig(互不重叠的源码树),
 // 并发跑并不会互相踩(各自的 `--composite false` 也保证没有共享的 `.tsbuildinfo`)。
 //
-// 不用 `a & b & c & wait` 这种 shell 写法:那样三个进程的 stdout/stderr 会**交错打印**,
+// 不用 `a & b & c & wait` 这种 shell 写法:那样几个进程的 stdout/stderr 会**交错打印**,
 // 一旦有人报错,读起来分不清哪条错误属于哪个 tsconfig —— 排查体验比串行还差。这里用
-// `child_process.spawn` 各自攒下输出,等进程退出后按**固定顺序**(node → web → mobile → ios)
+// `child_process.spawn` 各自攒下输出,等进程退出后按**固定顺序**(CONFIGS 的次序)
 // 整块打印,失败的那个块打红色标题,方便一眼定位。
 //
 // 只给 package.json 用:`node scripts/typecheck-parallel.mjs`。
 //
 // ── 增量(2026-10-04)────────────────────────────────────────────────────────
-// 三个 tsc 都带 `--incremental` + **各自独立**的 `.tsbuildinfo`。实测(这台 4 核机):
+// 每个 tsc 都带 `--incremental` + **各自独立**的 `.tsbuildinfo`。实测(这台 4 核机):
 //   web   冷 12.6s → 没改动 1.7s → 真改一次 App.tsx 4.5s
 //   node  冷  8.4s → 没改动 1.8s
 // 整条 `npm run typecheck` 从 16.9s 掉到 ~5s。
@@ -41,7 +40,6 @@ import { join } from 'node:path'
 const CONFIGS = [
   { name: 'node', tsconfig: 'tsconfig.node.json' },
   { name: 'web', tsconfig: 'tsconfig.web.json' },
-  { name: 'mobile', tsconfig: 'tsconfig.mobile.json' },
   // ios/web —— 原生壳子里那张内容层网页。**不在别的 tsconfig 里**(理由见那份文件头注):
   // 不单列的话它从来不会被检查,而 vite 那趟只转译不查类型。没有这份 tsconfig 时跳过。
   ...(existsSync('tsconfig.ios.json') ? [{ name: 'ios', tsconfig: 'tsconfig.ios.json' }] : []),

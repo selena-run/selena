@@ -2,16 +2,15 @@
 // 火山引擎(豆包)录音文件识别 —— **主进程这一端的传输**。
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// 协议本身在 `@shared/asr-auc`(两端共用)。这个文件只解一个问题:**怎么把包发出去**。
+// 协议本身在 `@shared/asr-auc`。这个文件只解一个问题:**怎么把包发出去**。
 //
 // Why here (not the renderer): production loads the renderer via file:// under a
 // strict CSP (connect-src 'self'), which forbids the outbound request AND keeps the
 // API key out of the page. The main process is Node — no CSP — so the HTTP call +
 // credentials both live here. The renderer only ships 16k mono PCM.
 //
-// (手机 PWA 是另一回事:它有自己的 origin、而火山接口原生支持 CORS,所以它**直连**火山,
-//  只从这台电脑取一次凭据。见 src/mobile/src/asr.ts —— 那条路正是为了绕开下面这一整套
-//  出口轮换:用户的手机网络本来就干净,不该为电脑的 VPN 买单。)
+// (手机是另一回事:它**直连**火山,只从这台电脑取一次凭据,见 ios/Selena/Voice/VolcanoAsr.swift ——
+//  用户的手机网络本来就干净,不该为电脑的 VPN 买单。)
 //
 // 网络韧性:有些 VPN 会**间歇性黑洞掉**去 openspeech.bytedance.com 的路由(坏窗口里
 // traceroute 到 VPN 内网第 3 跳之后全丢、TCP/443 直接超时,而同一时刻 baidu 正常)。

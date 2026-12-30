@@ -37,8 +37,6 @@ const tasks = {
   completeTask: vi.fn((id: string) => (id === 'gone' ? null : { id, state: 'DONE' })),
   setTaskState: vi.fn((id: string, s: string) => (s === 'NOPE' ? null : { id, state: s })),
   updateTask: vi.fn((id: string, patch: unknown) => (id === 'meeting' || id === 'mirror-anon' ? null : { id, ...(patch as object) })),
-  clockIn: vi.fn((id: string) => ({ id, clock: 'in' })),
-  clockOut: vi.fn((id: string) => ({ id, clock: 'out' })),
   // 引擎拒了之后 `gone()`/`refusal()` 拿它分辨"在回收站里"。这份桩里没有回收站 —— 真引擎上的
   // 回收站那条路在 tasks-trash.test.ts(不桩 ./tasks)。
   trashedTask: vi.fn((_id: string): unknown => undefined)
@@ -55,19 +53,13 @@ const attention = {
   dismissAllAttention: vi.fn(() => ({ all: true }))
 }
 const briefing = { getBriefing: vi.fn(() => ({ greeting: '早' })) }
-/**
- * 「这件事我回应了」的集散点。真模块经 butler-attention 绕回 electron,而且它的四件事
- * (撤横幅 / 止节流 / attention 降级 / 回写渲染层)各自有自己的测,这儿只看**有没有调到它**。
- */
-const notifyAck = { ackEvent: vi.fn((_key: string, _opts?: { echoToRenderer?: boolean }) => {}) }
 /** 秘书对话的权威日志。真模块 import 了 electron 的 app(取 userData 路径),node 环境进不来。 */
 const butlerLog = { butlerHistory: vi.fn(() => ({ lines: [{ who: 'her', text: '今天有三件事' }], seq: 42 })) }
 const butlerIpc = { sendReplyDraft: vi.fn(async (id: unknown, text: unknown) => ({ ok: true, message: `${String(id)}/${String(text)}` })) }
 /** 账号用量 / 模型单子。真模块 import 了 electron 的 ipcMain,node 环境进不来。 */
 const agentIpc = {
   accountUsage: vi.fn(async () => ({ available: true, subscriptionType: 'max', windows: [] })),
-  selectableModels: vi.fn(async () => [{ id: 'claude-opus-5', name: 'Opus', desc: '' }]),
-  configuredDefaultModel: vi.fn(() => 'claude-sonnet-5')
+  selectableModels: vi.fn(async () => [{ id: 'claude-opus-5', name: 'Opus', desc: '' }])
 }
 
 /** 主对话。真模块要读 `selena-state.json`(electron 的 app.getPath),node 环境进不来。 */
@@ -75,6 +67,8 @@ const remoteChat = {
   setChatOptions: vi.fn(async () => ({ ok: true as const })),
   modelsForChat: vi.fn(async (_id: string) => [{ id: 'gpt-x', name: 'GPT', desc: '' }]),
   earlierChat: vi.fn(async () => ({ lines: [], cursor: 0 })),
+  listHistory: vi.fn(async () => ({ sessions: [], more: false })),
+  resumeSession: vi.fn(async (_id: string) => ({ id: 'tab-r-1', projectId: 'p', projectName: '沙丘' })),
   // 一条 tab id → 项目 id。**mention.resolve 专用** —— 缺省 undefined,「这段对话已经不在了」
   // 那条错才有得测。
   projectIdForTab: vi.fn((): string | undefined => undefined)
@@ -169,7 +163,6 @@ vi.mock('./stt-secrets', () => sttSecrets)
 vi.mock('./butler', () => butler)
 vi.mock('./butler-attention', () => attention)
 vi.mock('./butler-briefing', () => briefing)
-vi.mock('./notify-ack', () => notifyAck)
 vi.mock('./butler-log', () => butlerLog)
 vi.mock('./butler-ipc', () => butlerIpc)
 vi.mock('./agent-ipc', () => agentIpc)
@@ -241,7 +234,7 @@ describe('远程 op:落到哪个函数上', () => {
     ] as const) {
       remoteChat.earlierChat.mockClear()
       await runRemoteOp('chat.earlier', { id: 't-1', cursor: given })
-      expect(remoteChat.earlierChat).toHaveBeenCalledWith('t-1', want, false, false)
+      expect(remoteChat.earlierChat).toHaveBeenCalledWith('t-1', want, false)
     }
   })
 
@@ -250,21 +243,31 @@ describe('远程 op:落到哪个函数上', () => {
     expect(remoteChat.earlierChat).not.toHaveBeenCalled()
   })
 
-  // 历史会话那条路的 id 是 sessionId、日志在 CLI 的 JSONL 里 —— 只有**明确**说了才走那边。
-  it('往前翻:history 只认真正的 true', async () => {
-    await runRemoteOp('chat.earlier', { id: 's-1', cursor: 10, history: true })
-    expect(remoteChat.earlierChat).toHaveBeenCalledWith('s-1', 10, true, false)
-    await runRemoteOp('chat.earlier', { id: 's-1', cursor: 10, history: 'yes' })
-    expect(remoteChat.earlierChat).toHaveBeenLastCalledWith('s-1', 10, false, false)
+  it('历史会话:一页几条夹在 [10, 300],认不出的当 30;项目原样带下去', async () => {
+    for (const [given, want] of [[60, 60], [1, 10], [9999, 300], [-5, 30], ['很多', 30], [undefined, 30]] as const) {
+      await runRemoteOp('chat.history', { limit: given })
+      expect(remoteChat.listHistory).toHaveBeenLastCalledWith(want, undefined)
+    }
+    await runRemoteOp('chat.history', { projectId: 'p' })
+    expect(remoteChat.listHistory).toHaveBeenLastCalledWith(30, 'p')
+  })
+
+  it('接回一段历史:没给 id 就拒;接了要留痕', async () => {
+    await expect(runRemoteOp('chat.resume-session', {})).rejects.toThrow('哪一段')
+    expect(remoteChat.resumeSession).not.toHaveBeenCalled()
+    audits.length = 0
+    expect(await runRemoteOp('chat.resume-session', { id: 's-1' }, 'd-abc')).toMatchObject({ id: 'tab-r-1' })
+    expect(remoteChat.resumeSession).toHaveBeenCalledWith('s-1')
+    expect(audits).toEqual([expect.objectContaining({ decision: 'remote-action', tool: 'chat.resume-session' })])
   })
 
   // `isLogCursor` 决定 earlierChat 拿这个游标去切哪个数组 —— 只认**真正的** `true`,
   // 别的都当"冷底稿那个空间"(老行为的默认值),见 phone-chat.ts 的 earlierChat 文件头。
   it('往前翻:isLogCursor 只认真正的 true,原样透传', async () => {
     await runRemoteOp('chat.earlier', { id: 't-1', cursor: 10, isLogCursor: true })
-    expect(remoteChat.earlierChat).toHaveBeenCalledWith('t-1', 10, false, true)
+    expect(remoteChat.earlierChat).toHaveBeenCalledWith('t-1', 10, true)
     await runRemoteOp('chat.earlier', { id: 't-1', cursor: 10, isLogCursor: 'yes' })
-    expect(remoteChat.earlierChat).toHaveBeenLastCalledWith('t-1', 10, false, false)
+    expect(remoteChat.earlierChat).toHaveBeenLastCalledWith('t-1', 10, false)
   })
 
   it('改时间只碰 scheduled 一个字段', async () => {
@@ -475,13 +478,6 @@ describe('远程 op:改档位', () => {
     expect(agentIpc.selectableModels).not.toHaveBeenCalled()
   })
 
-  // ★ 「对话」槽位实际配的模型 id ——和上面那条答的不是同一个问题(见 shared/remote.ts
-  //   那条 op 的头注),回包形状是 `{ id }`,不是裸字符串。
-  it('账号配置的默认模型走 agent-ipc 那一个函数,回包裹成 { id }', async () => {
-    const reply = await runRemoteOp('chat.default-model', {})
-    expect(agentIpc.configuredDefaultModel).toHaveBeenCalled()
-    expect(reply).toEqual({ id: 'claude-sonnet-5' })
-  })
 })
 
 describe('远程 op:失败要说出来', () => {
@@ -772,16 +768,12 @@ describe('白名单本身', () => {
 //
 // 这一条喂的是手机的**中途入场**:busy 是边沿事件,手机每次锁屏回来都得先问一句"现在谁在跑"。
 //
-// **键名那一半不用测** —— 由 shared 的 `RunsBusyReply` 管着,两边引同一个类型,改了当场编不过。
+// **键名那一半不用测** —— 由 shared 的 `RunsBusyReply` 管着,Swift 那份从它生成。
 // 这儿钉的是类型**够不到**的那一半:dispatch 到底有没有去问 run-busy 的电平。
 // 回一个写死的 `{ runs: [] }` 类型照样过;`busyRunIds()` 把已经停掉的也一起吐出来,类型也照样过。
 // 而这两种坏法长的是同一个样子,正是 432c628 那个洞的原样:一段跑了五分钟的对话,手机连上去
 // 读到"闲着",品牌发丝不流 —— 界面不报错、不塌,只是**在说假话**。
 //
-// ⚠️ **到边界为止,刻意不 import `src/mobile`。** 两棵树各有自己的 tsconfig(main 没有
-//    `@shared` 别名、mobile 没有 node types),跨过去 import 会把对面整棵树拖进本侧的 program:
-//    下一个人往 busy.ts 里加一句 DOM,`typecheck:node` 就会红在一个跟他毫无关系的地方。
-//    手机那半边(`seed()` 是整份替换、条带那条 class)由 src/mobile/src/busy.test.ts 自己钉。
 describe('runs.busy:回包真的是此刻的电平', () => {
   beforeEach(() => __resetRunBusyForTest())
 
@@ -816,8 +808,8 @@ describe('runs.busy:回包真的是此刻的电平', () => {
 
 // ── `butler.history` 的回包 ────────────────────────────────────────────────────
 //
-// 这一条喂的是**手机上看不看得见秘书历史**(2026-08-06 用户实测:"PWA 模式下秘书历史消息
-// 看不到")。秘书那一屏此前只靠广播往里加行,PWA 每次从主屏图标启动都是一片空白。
+// 这一条喂的是**手机上看不看得见秘书历史**(2026-08-06 用户实测:"秘书历史消息看不到")。
+// 秘书那一屏此前只靠广播往里加行,app 每次冷启动都是一片空白。
 //
 // 键名那一半由 `ButlerHistoryReply` 管着(两边引同一个类型)。这儿钉的是类型**够不到**的
 // 那三件事,而它们坏起来长得都不像坏:
@@ -874,42 +866,6 @@ describe('远程动作的留痕', () => {
   it('真发回复那条标成不可撤销', async () => {
     await runRemoteOp('butler.send-reply', { id: 'd-1', text: 'x' }, 'd-1')
     expect(audits.at(-1)).toMatchObject({ danger: 'irreversible' })
-  })
-})
-
-// ── `notify.ack`:在手机上点开那条推送 = 电脑上四个出口一起暗 ────────────────────
-//
-// 这是「一个事件多个出口」的第三条入口路(另两条:桌面横幅点击、🔔 里点那一行)。三条路
-// 必须落到**同一个** `ackEvent` 上 —— 各抄一遍那四件事的话,漏掉任何一件都是静默的,
-// 而且只有其中一条路坏,更难发现(见 notify-ack.ts 文件头)。
-
-describe('notify.ack:手机上点开推送,电脑上跟着暗', () => {
-  beforeEach(() => notifyAck.ackEvent.mockClear())
-
-  it('★ 落到唯一那个集散点上,而且要求回写渲染层', async () => {
-    await expect(runRemoteOp('notify.ack', { id: 'alarm:cpu-high' })).resolves.toEqual({ ok: true })
-    expect(notifyAck.ackEvent).toHaveBeenCalledWith('alarm:cpu-high', { echoToRenderer: true })
-  })
-
-  // ⚠️ `echoToRenderer` 漏掉不会报错、这条 op 照样回 ok —— 表现只是"我在手机上点了,
-  //    回到电脑前红点还亮着",也就是这整个项目要治的那个病本身。所以单独钉一下。
-  it('echoToRenderer 必须是 true —— 渲染层压根不知道手机上发生过这件事', async () => {
-    await runRemoteOp('notify.ack', { id: 'notice:7' })
-    expect(notifyAck.ackEvent.mock.calls[0]![1]?.echoToRenderer).toBe(true)
-  })
-
-  it('没给 id ⇒ 拒,不空转 ack 一件没有名字的事', async () => {
-    await expect(runRemoteOp('notify.ack', {})).rejects.toThrow()
-    await expect(runRemoteOp('notify.ack', { id: '' })).rejects.toThrow()
-    expect(notifyAck.ackEvent).not.toHaveBeenCalled()
-  })
-
-  // ★ 标已读不改变外面世界的任何东西,而且手机每收一条推送就可能来一次 —— 记进审计是噪音。
-  //   对照上面那组:留痕的判据是"这一下在外面留下了什么"。
-  it('不进审计', async () => {
-    audits.length = 0
-    await runRemoteOp('notify.ack', { id: 'notice:7' }, 'd-1')
-    expect(audits).toEqual([])
   })
 })
 

@@ -165,16 +165,6 @@ export function RemoteSettings(): React.JSX.Element {
   const [offer, setOffer] = useState<PairingOffer | null>(null)
   const [left, setLeft] = useState(0)
   const [busy, setBusy] = useState(false)
-  /**
-   * 「发一条测试通知」的回话。`null` = 还没点过。
-   *
-   * 主进程回的就是**一句人话**(见 `RemoteApi.pushTest`)—— 这儿原样显示,不在渲染层再解释
-   * 一遍:那几种情况(没人订 / 被苹果拒 / 连不上苹果 / 订阅失效已清)该说的话完全不同,
-   * 而把那套判断搬过来就是造第二处真值。
-   */
-  const [pushSaid, setPushSaid] = useState<string | null>(null)
-  const [pushBusy, setPushBusy] = useState(false)
-
   const refresh = useCallback(async (): Promise<void> => {
     try {
       setS(await window.api.remote.status())
@@ -232,7 +222,7 @@ export function RemoteSettings(): React.JSX.Element {
       <div className="settings__field" id={fieldId('remote')}>
         <span className="settings__label">手机远程</span>
         <span className="settings__hint">
-          打开之后,你的手机在同一个 ZeroTier 网络里就能用浏览器打开 Selena —— 看主对话、跟助理说话、管待办。
+          打开之后,你的 iPhone 上的 Selena app 在同一个局域网或 ZeroTier 网络里就能连上这台电脑 —— 看主对话、跟助理说话、管待办。
           手机<strong>不能</strong>改设置、不能改权限模式;权限确认卡可以在手机上回答,放行也包括在内(选「永久允许」会写进 设置 → 模型 → 额外放行的工具)。
         </span>
         <label className="mcp__flag">
@@ -261,8 +251,8 @@ export function RemoteSettings(): React.JSX.Element {
       <div className="settings__field" id={fieldId('remote-pair')}>
         <span className="settings__label">扫码配对</span>
         <span className="settings__hint">
-          用 iPhone 自带的<strong>相机</strong>扫下面的码(不是在 Selena 里扫)—— 相机会弹一个可点的横幅。
-          码 3 分钟有效、用一次就作废。扫不出来就手输下面那串。
+          在手机上的 <strong>Selena app 里</strong>扫下面的码(系统相机扫了没用,那只会打开一个空网页)。
+          码 3 分钟有效、用一次就作废。扫不出来就在 app 里手输。
         </span>
         {!running && <span className="settings__hint">服务没跑起来,先在上面打开开关。</span>}
         {running && (
@@ -293,38 +283,12 @@ export function RemoteSettings(): React.JSX.Element {
         )}
       </div>
 
-      {/*
-        ③ 证书。**曾经写着「可选」,那是错的** —— 2026-08-05 查清:装到主屏时那个图标由系统
-        那侧的进程去取,它不认自签 CA、也没有"点一下警告页"这个口子,于是静默失败成首字母灰底。
-        页面本身确实不装也能用(点过警告页就是安全上下文,语音输入照常),所以这一栏的措辞得把
-        **两件事分开说**:不装 = 能用但没图标。合成一句"可选"就是把人送进一场五轮的排查。
-        完整判据记在 src/mobile/index.html 图标那段注释里。
-      */}
+      {/* ③ 证书。手机上不用装任何东西:app 配对时自己取 CA、核指纹、之后只认这一张。 */}
       <div className="settings__field" id={fieldId('remote-cert')}>
         <span className="settings__label">证书</span>
         <span className="settings__hint">
-          <strong>不装也能用,但装到主屏会没有图标。</strong>手机第一次打开会看到 Safari 的证书警告,
-          点「继续访问」就行 —— 真机实测过,点过之后就是安全上下文,<strong>语音输入照常工作</strong>
-          (getUserMedia 成功,采样率 48 kHz)。
+          这台电脑自己签的证书,手机上<strong>不用装</strong> —— app 配对时会核对指纹,之后只认这一张。
         </span>
-        <span className="settings__hint">
-          <strong>想要主屏图标就必须装。</strong>「添加到主屏幕」时 iOS 会取两次图:弹面板那次在
-          Safari 里(所以分享页上那个图标是对的,很容易误判成"图标没问题"),而点了「添加」之后
-          存图那次由系统进程去取 —— 它只认系统信任链,拿不到你点警告页换来的豁免,失败了也不报错,
-          结果就是主屏上一个首字母灰底方块。顺带的好处是地址栏不再显示「不安全」。
-        </span>
-        <span className="settings__hint">
-          用手机浏览器打开 <code>{s.url || 'https://<地址>:<端口>'}/ca.crt</code>,或者在电脑上点下面的
-          按钮把 <code>ca.crt</code> AirDrop 过去;装完<strong>还要</strong>去{' '}
-          <strong>设置 → 通用 → 关于 → 证书信任设置</strong> 里打开它 —— iOS 默认不给自签根证书任何
-          信任,漏掉这一步等于没装。装好之后<strong>要换个没加过的地址重新添加一次</strong>:
-          Web Clip 的图标按「主机:端口」缓存,同一个地址会直接复用上次那个"没图标"的结果。
-        </span>
-        <div className="mcp__add-actions">
-          <button className="btn btn--ghost" type="button" disabled={!s.cert.ready} onClick={() => void window.api.remote.revealCa()}>
-            在访达中显示证书
-          </button>
-        </div>
         {/*
           指纹。**原生端自己核的是前 16 个字符**(二维码里 `&f=` 带着,对不上就拒绝配对),
           所以正常情况下这一行你永远不用看。它在这儿是为了另一件事:手机上也会显示同一串,
@@ -373,51 +337,6 @@ export function RemoteSettings(): React.JSX.Element {
             </div>
           </>
         )}
-      </div>
-
-      {/*
-        ④.5 通知 —— 摆在设备后面、地址前面:它是"配好设备之后顺手确认一下"的那一步,
-        而地址是配一次就不动的东西。
-
-        ⚠️ **开关在手机上,不在这儿。** iOS 的通知权限只能由手机上那次点击换来
-        (`Notification.requestPermission()` 必须在用户手势里,见 mobile/src/push.ts),
-        电脑这边做不到、也不该做出一个"看起来能开"的开关。这一节能做的只有两件:
-        说清怎么开,以及**真推一条**验证它通不通。
-      */}
-      <div className="settings__field" id={fieldId('remote-push')}>
-        <span className="settings__label">通知</span>
-        <span className="settings__hint">
-          开了之后,<strong>她卡住等你</strong>的时候会推到你手机上:要你放行一张权限卡,或者她想问你一句。
-          只有这两件 —— 它们的共同点是<strong>不答就一动不动</strong>,而那是手机唯一能救回来的状态。
-        </span>
-        <span className="settings__hint">
-          <strong>只在你不在电脑前时才推</strong>(90 秒没碰键鼠,或者已经锁屏)。你就坐在这儿的时候,
-          电脑上那张卡已经在眼前了,手机再响一次是纯打扰。到点提醒、她主动找你这些<strong>不推</strong> ——
-          漏看一条只是晚点知道,不会把活卡死。
-        </span>
-        <span className="settings__hint">
-          <strong>要在手机上开</strong>:手机端「助理」那一屏往下滑,「通知」那一节点「开启」。
-          iOS 的规矩是<strong>必须先把 Selena 添加到主屏幕</strong>、从那个图标进来才开得了 ——
-          在 Safari 标签页里点,系统会直接拒掉而且不给任何提示。
-        </span>
-        <div className="mcp__add-actions">
-          <button
-            className="btn btn--ghost"
-            type="button"
-            disabled={pushBusy}
-            onClick={() => {
-              setPushBusy(true)
-              setPushSaid(null)
-              void window.api.remote
-                .pushTest()
-                .then(setPushSaid)
-                .finally(() => setPushBusy(false))
-            }}
-          >
-            {pushBusy ? '推着…' : '发一条测试通知'}
-          </button>
-        </div>
-        {pushSaid && <span className="settings__hint">{pushSaid}</span>}
       </div>
 
       {/* ⑤ 地址与端口 —— 配一次就不动,所以排最后 */}
@@ -475,7 +394,7 @@ export function RemoteSettings(): React.JSX.Element {
         </label>
         <span className="settings__hint">
           留空 = 手机直接用上面那个 IP。填了域名之后手机认的是域名,<strong>IP 怎么变都不用重新配对</strong> ——
-          手机上的登录凭据和主屏图标都是按「域名+端口」记的,换一次 IP 就等于换一个身份,得重扫码、重加主屏。
+          只配 IP 的话,电脑换了地址手机就找不到它了,得重新扫一次码。
           域名要自己解析到这台电脑(A 记录指内网 IP 就行,不用公网可达)。第一个域名是二维码里那个。
         </span>
         <label className="butler__jobopt">
@@ -561,8 +480,7 @@ export function RemoteSettings(): React.JSX.Element {
           <span>电脑锁屏时暂停(解锁后自动恢复)</span>
         </label>
         <span className="settings__hint">
-          代价说清楚:开着这条,就没法"锁着屏从床上派活"了 —— 而且<strong>锁屏那段时间也不会给你推通知</strong>,
-          因为推过去你点开也连不上、答不掉那张卡。想让它在锁屏时也能推,把这条关掉。
+          代价说清楚:开着这条,就没法"锁着屏从床上派活"了。
         </span>
       </div>
     </>

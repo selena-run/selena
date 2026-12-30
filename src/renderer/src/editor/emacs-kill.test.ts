@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// HANDOFF(设计文档 #1):`killFrom` 原先把
+// `killFrom` 原先把
 // `kill-word` 和 `backward-kill-word` 落进同一个分支,统一调 `killWordRange`(只往后找)——
 // Monaco 里按 ⌥⌫ 删的其实是光标后面那个词,效果和 ⌥D 一样。
 //
@@ -50,7 +50,7 @@ beforeEach(() => {
   }
 })
 
-describe('killFrom 的方向分支(HANDOFF #1)', () => {
+describe('killFrom 的方向分支', () => {
   it('★ backward-kill-word 剪的是光标前面那个词("world"),不是后面', () => {
     // "hello world",光标停在行尾:1-based column 12(= 0-based 11)。
     const { editor, lastEdit } = fakeEditor('hello world', 12)

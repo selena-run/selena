@@ -177,7 +177,7 @@ function noDanglingRequires(target: 'main' | 'preload'): Plugin {
 // ⚠️ 2026-10-22 补记:上面这句"下限保持不变"**已经过期了**。monaco + mermaid 外部化成
 //    vendor 之后主 chunk 降到 2.6MB,重新量(scripts/_peak-rss.mjs)electron 这一趟在
 //    1024MB 堆下就跑得过去、峰值仅 1137MB —— 于是 `scripts/vite-build.mjs` 的下限从一个
-//    全局 2560 改成了**按 target 分档**(electron 1536 / mobile·ios 2048 / vendor 2560)。
+//    全局 2560 改成了**按 target 分档**(electron 1536 / ios 2048 / vendor 2560)。
 //    也就是说:当初那句"没能降下来"是真的,降下来靠的不是这里的 manualChunks,是外部化。
 //
 // ── 带进 vendor 那条路的两条 ────────────────────────────────────────────────
@@ -208,8 +208,8 @@ function noDanglingRequires(target: 'main' | 'preload'): Plugin {
 //    `npm run dev` 要照旧走 node_modules 里的 mermaid(而且 dev 本来就有 esbuild 预打包,
 //    这个优化在那条路上没有意义)。少了这一行的症状:开发模式下所有 mermaid 图全白。
 //
-// ⚠️ 这个插件**只挂在 renderer**。`vite.mobile.config.ts` / `vite.ios.config.ts` 共用同一份
-//    `src/shared/mermaid.ts`,但它们各自把 mermaid 打进自己的产物里,和这儿无关 ——
+// ⚠️ 这个插件**只挂在 renderer**。`vite.ios.config.ts` 共用同一份
+//    `src/shared/mermaid.ts`,但它把 mermaid 打进自己的产物里,和这儿无关 ——
 //    所以源码一个字都不用改,这也是先拿 mermaid 开刀而不是 monaco 的原因之一。
 const VENDOR_EXTERNALS: Record<string, string> = {
   mermaid: '../vendor/mermaid.js'

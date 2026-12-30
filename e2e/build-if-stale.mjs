@@ -23,7 +23,7 @@ import { join } from 'path'
 const STAMP = 'out/.build-stamp'
 export const BUILD_STAMP = STAMP
 /** 改了会影响产物的东西。`package.json` 在内 —— 依赖变了产物就得重出。 */
-const WATCH_FILES = ['package.json', 'package-lock.json', 'electron.vite.config.ts', 'tsconfig.node.json', 'tsconfig.web.json', 'vite.mobile.config.ts', 'tsconfig.mobile.json']
+const WATCH_FILES = ['package.json', 'package-lock.json', 'electron.vite.config.ts', 'tsconfig.node.json', 'tsconfig.web.json']
 const WATCH_DIRS = ['src']
 
 /** 一棵树里最新的那个文件:`{ t, path }`。跳过 node_modules 这类不该看的。
@@ -68,7 +68,7 @@ export function buildFreshness() {
     srcNewest: newest.t,
     stamped,
     now: Date.now(),
-    outPresent: existsSync('out/renderer') && existsSync('out/mobile'),
+    outPresent: existsSync('out/renderer'),
     newestPath: newest.path
   })
 }

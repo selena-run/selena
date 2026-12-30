@@ -51,7 +51,7 @@ const SEC11 = '§11 实施:一段骨架 + 一个循环,不是五期瀑布'
 
 describe('headingSlug —— github-slugger 那套规则', () => {
   it('★ 用户报的那条:§ 是符号,GitHub 会删掉它', () => {
-    // SKIN-DESIGN.md:18 原先手写成 `#§11-…`,于是在 GitHub 上点也是坏的。
+    // 那份 md 原先手写成 `#§11-…`,于是在 GitHub 上点也是坏的。
     expect(headingSlug(SEC11)).toBe('11-实施一段骨架--一个循环不是五期瀑布')
   })
 

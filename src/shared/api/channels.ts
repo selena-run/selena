@@ -525,9 +525,7 @@ export const CH = {
     listDir: 'harness:list-dir',
     pickLocalParent: 'harness:pick-local-parent',
     probe: 'harness:probe',
-    provisionAuthCancel: 'harness:provision-auth-cancel',
-    provisionAuthCode: 'harness:provision-auth-code',
-    provisionAuthStart: 'harness:provision-auth-start',
+    provisionAuthCommand: 'harness:provision-auth-command',
     provisionAuthStatus: 'harness:provision-auth-status',
     provisionLog: 'harness:provision-log',
     provisionNode: 'harness:provision-node',
@@ -800,9 +798,7 @@ export const CH = {
   },
   remote: {
     pair: 'remote:pair',
-    pushTest: 'remote:push-test',
     renameDevice: 'remote:rename-device',
-    revealCa: 'remote:reveal-ca',
     revoke: 'remote:revoke',
     revokeAll: 'remote:revoke-all',
     setConfig: 'remote:set-config',
@@ -952,8 +948,8 @@ export const CH = {
     status: 'stt:status',
     transcribe: 'stt:transcribe',
   },
-  // 刻意不进 REMOTE_CHANNELS(见 src/shared/remote.ts)—— v1 只做桌面端,这条通道天然
-  // 不会投给已配对的 iOS 设备(设计文档 §6-1 留给下一轮)。
+  // `request` 在 REMOTE_CHANNELS 里(见 src/shared/remote.ts),已配对的手机也收得到这张卡;
+  // `response` 只给桌面用,手机的回答走 `askpass.answer` op。
   sudoAskpass: {
     request: 'sudo-askpass:request',
     response: 'sudo-askpass:response',

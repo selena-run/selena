@@ -305,7 +305,6 @@ vi.mock('./fs-ipc', () => ({
 const vmResult = vi.fn(async (): Promise<ProvisionResult> => ({ ok: true, command: 'colima start', output: 'done' }))
 /** 部署那一刻,整台机器停过几次 —— 先停再装,顺序反了等于没重装。 */
 const deployed: Array<{ id: string; restartedBefore: number }> = []
-const authCalls: unknown[][] = []
 let authStatusOk = true
 /** 装节点之前那一问的回话(没登 Claude → 一份失败回包;null = 可以装)。 */
 let deployBlock: ProvisionResult | null = null
@@ -317,12 +316,7 @@ vi.mock('./harness/colima-provision', async (importOriginal) => ({
     deployed.push({ id: h.id, restartedBefore: restarted.length })
     return { ok: true, command: '', output: '' }
   },
-  checkAuthStatus: async () => ({ ok: authStatusOk, command: '', output: '' }),
-  submitAuthCode: async (...a: unknown[]) => {
-    authCalls.push(['submit', ...a])
-    return { ok: true, command: '', output: '' }
-  },
-  cancelAuth: (...a: unknown[]) => authCalls.push(['cancel', ...a])
+  checkAuthStatus: async () => ({ ok: authStatusOk, command: '', output: '' })
 }))
 
 /** 问节点上的引擎那三件事:调了哪个、带了什么。真怎么问在 remote-engine.test.ts。 */
@@ -367,7 +361,6 @@ beforeEach(() => {
   forgottenWas.length = 0
   restarted.length = 0
   deployed.length = 0
-  authCalls.length = 0
   authStatusOk = true
   deployBlock = null
   resetTable()
@@ -1016,18 +1009,9 @@ describe('harness:provision-*', () => {
     expect(restarted).toEqual([])
   })
 
-  it('在途的授权按机器认:粘 code / 取消递的是机器键,不是记录 id', async () => {
-    await call('harness:provision-auth-code', 'vm-x', 'abc')
-    await call('harness:provision-auth-cancel', 'vm-c')
-    expect(authCalls).toEqual([
-      ['submit', 'colima:box', 'abc'],
-      ['cancel', 'colima:box']
-    ])
-    // 不是 colima 节点 → 说清楚,一步都不走
-    const r = (await call('harness:provision-auth-code', 'local', 'abc')) as ProvisionResult
-    expect(r.ok).toBe(false)
-    expect(r.reason).toContain('不是一台 colima 节点')
-    expect(authCalls).toHaveLength(2)
+  it('登录命令:给这台机器自己的那条;不是 colima 节点就给空串,不抛', async () => {
+    expect(await call('harness:provision-auth-command', 'vm-c')).toContain('claude auth login --claudeai')
+    expect(await call('harness:provision-auth-command', 'local')).toBe('')
   })
 })
 

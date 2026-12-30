@@ -7,10 +7,9 @@
 //  ① **渲染层塞不进去。** 打包版的 renderer 走 `file://`,那里 `fetch()` 被 Chromium 无条件
 //     禁掉(`?url` 拿到的路径取不了),而严格 CSP 的 `connect-src 'self'` 也不认 `data:`。
 //     剩下的只有「把 wasm base64 进源码」—— 611 KB 的字符串进 git,还得自己写解码,不值。
-//  ② **手机端永远带不动它。** 手机那份的冷启动闸只有 164 kB(mobile/src/boundary.test.ts),
-//     458 KB 的 wasm 一个人就把它撑爆五倍。而「同一条回话在两块屏上必须是同一张图」
+//  ② **渲染层和手机各带一份不值。** 而「同一条回话在两块屏上必须是同一张图」
 //     (shared/mermaid.ts 文件头那条)—— 唯一能同时满足的做法就是**渲染只有一份、在主进程**,
-//     电脑端走 IPC、手机端将来走 HTTP,两边拿到同一串 SVG。
+//     电脑端走 IPC、手机端见 ios/web/svgbob-engine.ts。
 //     ⇒ 这跟 mermaid 是**反过来**的:mermaid 必须在渲染层(它要真 DOM 量文字宽度),
 //        svgbob 是纯字符串→字符串的纯函数,放哪儿都行,于是放在唯一能共享的那一端。
 //  ③ 主进程是 Node,`readFileSync` 直接从 node_modules 读那个 .wasm —— 二进制不进 git、

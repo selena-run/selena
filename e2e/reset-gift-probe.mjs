@@ -1,7 +1,7 @@
 // 重置券礼盒(reset-gift.tsx,2026-11-27 比稿 A2)的真 Electron 验收。
 //
-// 数据怎么造:主进程那一跳(main/reset-vouchers.ts)在 harness 里恒拿不到凭据 —— profile 的
-// claude-home 里没有 `.credentials.json`、Linux 上也不读 keychain —— 所以 IPC 恒答 null,而
+// 数据怎么造:主进程那一跳(main/reset-vouchers.ts)在 harness 里恒拿不到数 —— profile 的
+// claude-home 里没有登录过的账号,它不会去起 CLI —— 所以 IPC 恒答 null,而
 // 渲染侧拿到 null 是「保留上一份」。于是往 localStorage 种的那份券单(`selena:reset-vouchers`)
 // 会原样留着,状态完全由种子决定。用量 pill 同理(`selena:usage`,见 usage-detail-probe.mjs 的头注)。
 //

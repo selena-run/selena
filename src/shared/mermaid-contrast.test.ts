@@ -1,6 +1,6 @@
 // 钉的是「节点底色被 `style` 调淡/调深,文字色没跟着调」这支纯函数 —— 见 mermaid-contrast.ts
 // 头上的病根。节点 HTML 和全局 `<style>` 片段都是**从真 mermaid 里抠出来的**
-// (倒影皮 docs/handoffs/IOS-TABBAR-TRANSITION-HANDOFF 那张"方案 C"图,dagre 布局,dark 主题,
+// (倒影皮,dagre 布局,dark 主题,
 // `style T fill:#e8e8f0`)——手编的标签证明不了「正则认得出真实输出的属性顺序」。
 
 import { describe, expect, it } from 'vitest'

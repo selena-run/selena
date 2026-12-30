@@ -1,6 +1,6 @@
 // 重置券(claude.ai 设置页里的「Limit resets」)——纯逻辑:回包解析 + 标题栏要的几个数。
 //
-// 数据源是 `GET /api/oauth/usage?cedar_ember=1` 回包里的 `cedar_ember` 块(CLI 内部代号,
+// 数据源是 Claude Code 自己查用量时记下的那份回包里的 `cedar_ember` 块(CLI 内部代号,
 // 对应它的 `/limit-reset` 命令)。IO 在 main/reset-vouchers.ts;这里只认形状,好单测。
 //
 // ── 两种券怎么分 ─────────────────────────────────────────────────────────────
@@ -25,7 +25,7 @@ export interface ResetVoucher {
   label: string
 }
 
-/** null 从 IPC 上来 = 这一轮没拉到(凭据过期/没网/没权限),渲染侧保留上一份。 */
+/** null 从 IPC 上来 = 还没拿到过(没登录 / 没网 / CLI 没查成),渲染侧保留上一份。 */
 export interface ResetVouchers {
   vouchers: ResetVoucher[]
   /** 拉到的时刻(ms)。 */
@@ -37,23 +37,22 @@ function str(v: unknown): string | null {
 }
 
 /**
- * 回包 → 券单。认不出形状返回 null(= 这一轮作废,不是"没有券");
- * `eligible:false` / 没有 grants 是合法的"没有券",返回空单。
+ * 回包 → 券单。没有 `cedar_ember` / 认不出形状返回 null(= 这一轮不知道,不是"没有券" ——
+ * 会话查用量时那一块恒为 null);`eligible:false` / 没有 grants 是合法的"没有券",返回空单。
  *
  * 过滤:剩余张数 ≤ 0 的、已经过了 `ends_at` 的不收。`paused`/`usable_now:false` 的**照收** ——
  * 券是你的,只是此刻不能用(比如没撞限额时 `use_requires_limit`),不能让它在标题栏上消失。
  */
 /**
- * 这几个 `ineligible_reason` 说的是**我们这次请求**不合格,不是账号没券 —— 当成「没有券」的话
- * 礼盒会静默消失,谁也看不出是请求坏了。2026-11-27 实测:UA 写 `(external, sdk-ts)` → `surface`;
- * 版本号写 `2.1.0` → `cli_version`(`2.1.308`/`2.1.322` 正常)。
+ * 这几个 `ineligible_reason` 说的是**发请求的那个客户端**不合格(入口不对 / CLI 太旧),不是账号没券 ——
+ * 当成「没有券」的话礼盒会静默消失,谁也看不出是请求的问题。
  */
 const REQUEST_SIDE_INELIGIBLE = new Set(['surface', 'cli_version'])
 
 export function parseResetVouchers(raw: unknown, now: number): ResetVouchers | null {
   if (!raw || typeof raw !== 'object') return null
   const ce = (raw as Record<string, unknown>)['cedar_ember']
-  if (ce === undefined || ce === null) return { vouchers: [], fetchedAt: now }
+  if (ce === undefined || ce === null) return null
   if (typeof ce !== 'object') return null
   const why = (ce as Record<string, unknown>)['ineligible_reason']
   if ((ce as Record<string, unknown>)['eligible'] === false && typeof why === 'string' && REQUEST_SIDE_INELIGIBLE.has(why)) return null

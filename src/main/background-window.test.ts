@@ -60,6 +60,14 @@ describe('后台模式:一帧都不上屏', () => {
     expect(body.match(/mainWindow\.show\(\)/g) ?? [], 'ready-to-show 里只该有一次 show()').toHaveLength(1)
   })
 
+  it('Linux 上 did-finish-load 兜底上屏:ready-to-show 在 Wayland 下可能永远不来', () => {
+    const start = SRC.indexOf("mainWindow.webContents.once('did-finish-load'")
+    expect(start).toBeGreaterThan(-1)
+    const body = SRC.slice(start, SRC.indexOf('\n  })', start))
+    expect(body).toMatch(/if \(process\.platform !== 'linux' \|\| mainWindow\.isVisible\(\)\) return/)
+    expect(body).toMatch(/if \(!BACKGROUND_MODE\) mainWindow\.show\(\)/)
+  })
+
   it('整个 index.ts 都不许 showInactive / minimize / hide 主窗口', () => {
     // 这三个是"想让它看不见"时最容易顺手写下的:showInactive 仍会真画到屏幕上(只是不抢焦点),
     // minimize 会放一段缩进 Dock 的动画,hide 则把渲染标成 hidden。

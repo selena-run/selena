@@ -1,7 +1,7 @@
 // 「个人」设置的落盘那一半 —— MAIN PROCESS ONLY。形状见 shared/profile.ts。
 // cache + createWriter 防抖原子写,同 task-sched-prefs.ts。
 //
-// 读它的地方:渲染层(品牌题注、手账署名)、push-notify(VAPID subject)、插件 llm.ask 的 {{user}}(角色)。
+// 读它的地方:渲染层(品牌题注、手账署名)、插件 llm.ask 的 {{user}}(角色)。
 
 import { readFileSync } from 'fs'
 import { app } from 'electron'

@@ -55,10 +55,8 @@ export function createHarnessApi(): SelenaApi['harness'] {
     provisionVm: (id, spec) => ipcRenderer.invoke(CH.harness.provisionVm, id, spec),
     provisionRuntime: (id) => ipcRenderer.invoke(CH.harness.provisionRuntime, id),
     provisionNode: (id) => ipcRenderer.invoke(CH.harness.provisionNode, id),
-    provisionAuthStart: (id) => ipcRenderer.invoke(CH.harness.provisionAuthStart, id),
-    provisionAuthCode: (id, code) => ipcRenderer.invoke(CH.harness.provisionAuthCode, id, code),
+    provisionAuthCommand: (id) => ipcRenderer.invoke(CH.harness.provisionAuthCommand, id),
     provisionAuthStatus: (id) => ipcRenderer.invoke(CH.harness.provisionAuthStatus, id),
-    provisionAuthCancel: (id) => ipcRenderer.invoke(CH.harness.provisionAuthCancel, id),
     // 返回退订函数而不是让调用方自己 removeListener:那需要把同一个函数引用递过 contextBridge,
     // 而 contextBridge 会给每次传递包一层代理 —— removeListener 拿到的不是当初 on 进去的那个,
     // 于是"退订"静默失效(向导开一次多一个监听,`colima start` 的日志越刷越多份)。

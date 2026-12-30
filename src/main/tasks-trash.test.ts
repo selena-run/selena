@@ -219,8 +219,7 @@ describe('手机:回收站里的 id 拒掉,而且说的是"在回收站里"', ()
     ['tasks.complete', (id: string) => ({ id })],
     ['tasks.set-state', (id: string) => ({ id, state: 'DONE' })],
     ['tasks.reschedule', (id: string) => ({ id, scheduled: '2026-11-09T10:00:00+08:00' })],
-    ['tasks.set-title', (id: string) => ({ id, title: '改个名' })],
-    ['tasks.clock-in', (id: string) => ({ id })]
+    ['tasks.set-title', (id: string) => ({ id, title: '改个名' })]
   ] as const)('%s', async (op, args) => {
     const id = trashed()
     const before = JSON.stringify(find(id))

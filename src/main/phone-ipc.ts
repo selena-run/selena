@@ -6,9 +6,8 @@
 
 // ⚠️ **别把 `safeStorage` 加回这个 import**。全仓只有 `secret-box.ts` 一处 import 它,那是刻意
 // 立的一道墙 —— 它的每一次调用(连 `isEncryptionAvailable()` 都算)在 macOS 上都会弹钥匙串框。
-import { ipcMain, shell, app, powerMonitor } from 'electron'
+import { ipcMain, app, powerMonitor } from 'electron'
 import { networkInterfaces } from 'node:os'
-import { join } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { addPeer, backlogSince, removePeer } from './fanout'
@@ -319,9 +318,6 @@ async function start(): Promise<void> {
   const { startRemoteServer } = await import('./phone-server')
   const h = await startRemoteServer(config, snapshot, {
     pepper,
-    // 不让 phone-server 自己拿 __dirname 拼:它是懒加载的,会被拆进 out/main/chunks/(见那边 DEFAULT_MOBILE_DIR)。
-    // getAppPath:dev = 仓库根,打包 = Resources/app,out/ 都在它下面(同 build-stamp.ts)。
-    mobileDir: join(app.getAppPath(), 'out/mobile'),
     cert: relayLeaf ? { ...cert, relay: relayLeaf } : cert,
     tokenHashes,
     addDevice,
@@ -493,7 +489,7 @@ async function applyConfig(patch: unknown): Promise<RemoteStatus> {
     after.enabled !== before.enabled ||
     after.address !== before.address ||
     after.port !== before.port ||
-    // ⚠️ **域名也要算进来。** 名字清单在启动时算一次就固定(Host 白名单、CSP、SAN 全从它来),
+    // ⚠️ **域名也要算进来。** 名字清单在启动时算一次就固定(Host 白名单、SAN 全从它来),
     // 不重启的话:改完域名界面上显示的是新的,而服务端认的还是旧的 —— 手机会拿到 403,
     // 而屏幕上那张二维码看着完全正常。
     after.hostnames.join(',') !== before.hostnames.join(',') ||
@@ -538,36 +534,8 @@ export function registerRemoteHandlers(): void {
     return status()
   })
 
-  /** 「在访达中显示」—— AirDrop 给手机是装 CA 最省事的一条路。 */
-  ipcMain.handle(CH.remote.revealCa, () => {
-    const p = certInfo().caPath
-    if (p) shell.showItemInFolder(p)
-    return Boolean(p)
-  })
-
   /** 没配过地址时,设置页拿它当默认。 */
   ipcMain.handle(CH.remote.suggestAddress, () => suggestAddress(ifaces()))
-
-  /**
-   * 「发一条测试通知」。
-   *
-   * **这是产品该有的入口,不是脚手架**:换手机、重装 app、iOS 升级之后,"推送还通不通"
-   * 只有真推一条才知道 —— 而在那之前唯一的验证方式是等她下次真卡住(那时候才发现不通就太晚了)。
-   *
-   * 回的是一句人话(`describeNotifyResult`),设置页原样显示。**刻意不回结构体** ——
-   * 这几种情况(没人订 / 被苹果拒 / 连不上苹果 / 订阅失效已清)该说的话完全不同,
-   * 而把那套判断放在渲染层就等于造第二处真值。
-   */
-  ipcMain.handle(CH.remote.pushTest, async () => {
-    const { notifyPhones, describeNotifyResult } = await import('./push-notify')
-    return describeNotifyResult(
-      await notifyPhones({
-        title: 'Selena',
-        body: '这是一条测试通知 —— 你在手机上看到它,说明推送通了。',
-        tag: 'test'
-      })
-    )
-  })
 }
 
 /** 启动时按配置决定要不要拉起。**没开就什么都不做**(连 server 模块都不加载)。 */
@@ -601,20 +569,6 @@ export function maybeAutostartRemote(): void {
   // 快照多半还跟不上(WiFi 没重新关联完),直接签一次证书只会把"不完整"焊死。
   powerMonitor.on('resume', scheduleWakeRecheck)
   app.on('before-quit', () => void stop('quit'))
-}
-
-/**
- * 「手机远程」此刻**真在跑**吗。
- *
- * `handle` 只在 `h.state === 'running'` 那一支才赋值(见 start()),所以这个判据没有中间态:
- * 不是"开关开着",而是"手机此刻连得上"。
- *
- * 给推送用(push-stuck.ts 的最后一道闸):服务没跑的时候往手机推一张权限卡是**死路** ——
- * 他点开只会看到"还没连上"。默认 `pauseOnLock: true`,所以锁屏走人恰好落在这一档里,
- * 而那正是"他不在电脑前"最典型的情形 —— 这个耦合在设置页里明说了,别让人自己撞。
- */
-export function remoteServerRunning(): boolean {
-  return handle !== null
 }
 
 // 这里原先有个 `remoteSecureStorageAvailable()`,body 是 `safeStorage.isEncryptionAvailable()`。

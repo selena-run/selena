@@ -454,7 +454,7 @@ function segmentCategory(value: string, scan: string, text: string): BashCategor
  * 原文和拼词还原后的文本(bareText)各看一遍 —— 只会多判,不会少判。
  * ⚠️ 静态判定认不出的:变量间接(`G=git; $G push`、`git pu$x`)、通配、`$'\x70ush'` 这种转义、
  *    git 别名、写进脚本再执行。宽规则(`Bash(git*)`)和「包一层」的规则(`Bash(timeout*)`)本来就
- *    等于「什么都能跑」(`git -c alias.x='!…' x`),按段只挡得住看得见的,见 DECISIONS。
+ *    等于「什么都能跑」(`git -c alias.x='!…' x`),按段只挡得住看得见的。
  */
 export function irreversibleCategory(scan: string): 'deploy' | 'push' | 'rmrf' | undefined {
   const bare = bareText(scan)

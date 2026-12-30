@@ -7,18 +7,12 @@
 // 切回来才发现。此前窗口外**唯一**的横幅是「一轮结束且失焦」那条(App.tsx 的 runningKey effect),
 // 而这一轮恰恰卡在等人,永远结束不了,那条横幅永远等不来。
 //
-// ── 和手机推送(main/push-stuck.ts)怎么分工 ──────────────────────────────────────
-// 两条路看的是**两根不同的轴**,刻意不合并:
-//   · 手机推送看「人在不在电脑前」(系统空闲 ≥90s 或锁屏)。它的前提写在文件头:「他坐在这儿时,
-//     桌面那张卡已经怼在他脸上」—— 这个前提**只在 Selena 在前台时成立**。人在 Emacs 里打字,
-//     系统不空闲,手机不响,桌面那张卡也看不见:这就是两条路都漏掉的那一格。
-//   · 这里看「Selena 窗口是不是前台」。人在电脑前、但在别的应用里 → 只有这条响。
-//     「前台」= 页面自己有焦点(`document.hasFocus()`)**或者**主进程报这扇窗是前台
-//     (main/window-active.ts)。后一半管的是焦点落在子 view(预览 / 秘书)里:那时页面读到
-//     false,可人就坐在 Selena 前面(2026-11-07 用户拍板:子 view 有焦点也算有焦点)。
-//   · 两条都成立(人走开了、窗口也不在前台)时两条都会发:桌面横幅进通知中心,手机响一声。
-//     不算重复打扰 —— 人不在电脑前,桌面那张没人看见;回来时如果已经在手机上答掉了,
-//     `prompt-resolved` 会把桌面那张撤掉(撤的路见 App.tsx 的 offResolved 与 ipc-context.ts 的 finish)。
+// ── 「前台」怎么算 ──────────────────────────────────────────────────────────────
+// 页面自己有焦点(`document.hasFocus()`)**或者**主进程报这扇窗是前台(main/window-active.ts)。
+// 后一半管的是焦点落在子 view(预览 / 秘书)里:那时页面读到 false,可人就坐在 Selena 前面
+// (2026-11-07 用户拍板:子 view 有焦点也算有焦点)。
+// 人离开电脑期间卡在手机上答掉了的,`prompt-resolved` 会把桌面那张撤掉(撤的路见 App.tsx 的
+// offResolved 与 ipc-context.ts 的 finish)。
 //
 // ── 判据收在这儿的理由 ──────────────────────────────────────────────────────────
 // 「发不发 / 发什么 / 撤哪个 key」全是纯函数,不碰 React/DOM —— App.tsx 那一层
@@ -107,7 +101,7 @@ function bodyFor(wait: PromptWait): string {
     const qs = wait.q.questions ?? []
     const text = clip(qs.find((q) => typeof q?.question === 'string' && q.question.trim())?.question ?? '', 120)
     if (!text) return '有问题要你答'
-    // 多问几句时把条数说出来 —— 不然以为点开答一下就完,结果是个向导(同 push-stuck 的 noticeFor)。
+    // 多问几句时把条数说出来 —— 不然以为点开答一下就完,结果是个向导。
     return qs.length > 1 ? `有问题要你答:${text}(共 ${qs.length} 个问题)` : `有问题要你答:${text}`
   }
   if (wait.kind === 'plan') {

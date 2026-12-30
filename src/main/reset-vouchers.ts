@@ -1,155 +1,72 @@
-// 重置券的 IO 半边:读本机 Claude 凭据(**只读**)→ 拉 `cedar_ember` → 交给 shared 那份解析。
+// 账号用量 + 重置券的 IO 半边:让**没改过的 Claude Code 自己去查**,这里只读它记下的结果。
 //
-// ── 为什么不走会话 ──────────────────────────────────────────────────────────
-// 用量 pill 走 SDK 的 `get_usage` 控制请求,那份回包(`SDKControlGetUsageResponse`)里没有
-// `cedar_ember`。而且 SDK 会话的 UA 是 `(external, sdk-ts)`,服务端对这个 surface 直接回
-// `eligible:false, ineligible_reason:"surface"`、grants 为空(2026-11-27 实测)—— 这也是 Selena
-// 里从来看不到 CLI 那条「你有一张重置券」提示的原因。所以这里自己发请求,UA 冒充 CLI。
+// ── 数从哪来 ───────────────────────────────────────────────────────────────
+// CLI 每查一次用量,就把整份回包写进 `.claude.json` 的 `cachedUsageUtilization`:
+// `{ fetchedAtMs, accountUuid, utilization }`,`utilization` 里有 `five_hour` / `seven_day` / `limits`,
+// 查的人是交互界面时还有券单 `cedar_ember`。所以请求由 CLI 用它自己的登录去发,Selena 不读令牌、
+// 不自己打 Anthropic 的接口。
 //
-// ── 凭据纪律(和 CLI 共用同一份,不能把它弄坏)─────────────────────────────────
-//  · **只读,永不 refresh。** refresh token 是轮换的:我们刷一次,CLI 手里那份就作废,下次它
-//    自己刷会失败 → 用户被登出。令牌过期就跳过这一轮,等 CLI(任何一段会话)自己刷新。
-//  · **永不 POST。** 真正「用掉一张券」的是 `POST /api/organizations/{org}/reset_rate_limits`,
-//    这个模块不碰它;去使用一律跳 claude.ai 或终端 `/limit-reset`。
-//  · 需要 `user:profile` scope。`setup-token` / `CLAUDE_CODE_OAUTH_TOKEN` 那种长期令牌没有它,
-//    读到这种就直接放弃。
+// 让 CLI 去查有两种办法(2.1.356 实测):
+//  · **问一段活着的会话**(SDK `get_usage`)—— 便宜,缓存满一分钟它就重新查、并写回那份缓存。
+//    但这一路的 `cedar_ember` 恒为 null:券只给交互界面。
+//  · **开一次 `/usage` 界面**(`claude --safe-mode … /usage`,跑在 pty 里)—— 约 2 秒、零 token,
+//    券单和用量一起到手,拿到就关。起一个进程不便宜,所以半小时才为券单开一次。
 //
-// ── 同一个回包也是 pill 的权威用量(2026-12-02 起)────────────────────────────
-// 这个接口就是 CLI `/usage` 背后那个,`five_hour` / `seven_day` 的形状和 SDK `rate_limits` 逐字段一样
-// (实测 `{utilization, utilization_precise, resets_at, …}`)。会话的 get_usage 会退回内存里冻住的
-// 响应头快照(见 shared/usage.ts `compareUsageRecency` 第 0 级),所以 pill 改成先用这里直取的那份,
-// 打上 `fetchedAt`;取不到才退回问会话。券单和用量**共用一次请求**(60 秒节流)—— 这个接口按令牌
-// 限流,多一路请求就多一份 429 的机会。
+// ⚠️ **绝不往那个 pty 里写任何按键。** CLI 随时可能多弹一个「要不要改某项设置」的框,而回车是选中 ——
+//    命令只经启动参数给;被框挡住就当这次没查到,超时收摊。
 //
-// ── 凭据在哪 ───────────────────────────────────────────────────────────────
-//  · macOS:Keychain,service = `Claude Code-credentials` + (设了 CLAUDE_CONFIG_DIR 时)
-//    `-<sha256(NFC(dir)) 前 8 位>`,account = $USER。Selena 打包版实测是
-//    `Claude Code-credentials-4621f3d0`(claude-home)。用 `/usr/bin/security` 读 —— 那一项是
-//    CLI 用同一个 `security` 写进去的,ACL 里信任的就是它,不会弹授权框。
-//  · 其他平台(以及 mac 上 keychain 读不到时的兜底):`<claudeHomeDir()>/.credentials.json`。
+// 只在 `.claude.json` 里有 `oauthAccount`(用订阅登录)时才查;没登录、用 API key 的,这里恒 null。
 
-import { execFile } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { readFile } from 'node:fs/promises'
-import { userInfo } from 'node:os'
+import { mkdir, readFile, realpath, rename, rm, rmdir, writeFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { SDKControlGetUsageResponse } from '@anthropic-ai/claude-agent-sdk'
 import type { AccountUsage } from '../shared/agent'
 import { parseResetVouchers, type ResetVouchers } from '../shared/reset-vouchers'
 import { USAGE_AUTHORITY_TRUST_MS } from '../shared/usage'
-import { normalizeUsage, throttleAsync } from './agent-helpers'
-import { bundledCliVersion } from './claude-auth'
+import { normalizeUsage } from './agent-helpers'
+import { claudeBinPath } from './claude-auth'
 import { noteSwallowed } from './swallow'
 import { claudeHomeDir } from './transcript-dir'
 
-const USAGE_URL = 'https://api.anthropic.com/api/oauth/usage?cedar_ember=1&skip_spend=1'
-const FETCH_TIMEOUT_MS = 10_000
-/** 令牌离过期不到这么久就不用了 —— 请求在路上过期会吃一个 401,没意义。 */
-const EXPIRY_MARGIN_MS = 60_000
-
-export interface OAuthCreds {
-  accessToken: string
-  /** ms epoch;缺省 = 不知道(照用)。 */
-  expiresAt: number | null
-  scopes: string[] | null
-  /** 'team' / 'max' / …;pill 上那行「用量 · TEAM」要它。凭据里没有 = null。 */
-  subscriptionType: string | null
-}
-
-/** CLI 的 keychain service 名。和 CLI 的算法逐字对齐(NFC 归一后 sha256 取前 8 位 hex)。 */
-export function keychainService(configDir: string | undefined): string {
-  if (!configDir) return 'Claude Code-credentials'
-  const h = createHash('sha256').update(configDir.normalize('NFC')).digest('hex').slice(0, 8)
-  return `Claude Code-credentials-${h}`
-}
-
-/** `.credentials.json` / keychain 里那段 JSON → 只取 claudeAiOauth 的三样。认不出 = null。 */
-export function parseCreds(text: string): OAuthCreds | null {
-  try {
-    const o = JSON.parse(text) as {
-      claudeAiOauth?: { accessToken?: unknown; expiresAt?: unknown; scopes?: unknown; subscriptionType?: unknown }
-    }
-    const a = o?.claudeAiOauth
-    if (!a || typeof a.accessToken !== 'string' || !a.accessToken) return null
-    return {
-      accessToken: a.accessToken,
-      expiresAt: typeof a.expiresAt === 'number' ? a.expiresAt : null,
-      scopes: Array.isArray(a.scopes) ? a.scopes.filter((s): s is string => typeof s === 'string') : null,
-      subscriptionType: typeof a.subscriptionType === 'string' && a.subscriptionType ? a.subscriptionType : null
-    }
-  } catch {
-    return null
-  }
-}
-
-/** 这份令牌此刻能不能拿来问券。不能就给原因(进日志),能就 null。 */
-export function credsUnusableReason(c: OAuthCreds | null, now: number): string | null {
-  if (!c) return 'no-creds'
-  if (c.expiresAt !== null && c.expiresAt - EXPIRY_MARGIN_MS <= now) return 'expired'
-  // scopes 缺省时不拦:老格式没这个字段,让服务端去判。
-  if (c.scopes && !c.scopes.includes('user:profile')) return 'no-profile-scope'
-  return null
-}
-
-function readKeychain(service: string): Promise<string | null> {
-  const account = process.env['USER'] || userInfo().username
-  return new Promise((resolve) => {
-    execFile('/usr/bin/security', ['find-generic-password', '-a', account, '-s', service, '-w'], { timeout: 5_000 }, (err, stdout) => {
-      resolve(err ? null : String(stdout).trim() || null)
-    })
-  })
-}
-
-async function readCredsText(): Promise<string | null> {
-  if (process.platform === 'darwin') {
-    const k = await readKeychain(keychainService(process.env['CLAUDE_CONFIG_DIR']))
-    if (k) return k
-  }
-  try {
-    return await readFile(join(claudeHomeDir(), '.credentials.json'), 'utf8')
-  } catch {
-    return null
-  }
-}
-
+/** 缓存不到这么旧就直接用,不去麻烦 CLI。 */
+const FRESH_MS = 60_000
 /**
- * 读不到 SDK 随附 CLI 版本时的兜底。⚠️ 服务端**校验版本号**:2026-11-27 实测 `2.1.0` 回
- * `ineligible_reason:"cli_version"`、`2.1.308`/`2.1.322` 正常 —— 所以这里不能随手写个小版本,
- * 写当时实测过能用的那个。
+ * 缓存至少这么旧才值得开界面:不到一分钟的缓存 CLI 会直接拿来画,一个请求都不发(实测 33 秒旧不发、
+ * 65 秒旧才发),那一趟就白开了。留 15 秒余量。
  */
-const FALLBACK_CLI_VERSION = '2.1.322'
-let cliVersion: string | null = null
-/** 冒充 CLI 的 UA。版本取 SDK 包里随附的那份 CLI 的版本号(它就是会话真在跑的那份)。 */
-function cliUserAgent(): string {
-  cliVersion ??= bundledCliVersion() ?? FALLBACK_CLI_VERSION
-  return `claude-cli/${cliVersion} (external, cli)`
+const SCREEN_MIN_AGE_MS = 75_000
+/** 券几周才变一次。 */
+const VOUCHERS_EVERY_MS = 30 * 60_000
+/** 上一趟没拿到券单 / 没有会话可问时,隔多久再开一次界面。 */
+const SCREEN_RETRY_MS = 5 * 60_000
+const SCREEN_TIMEOUT_MS = 10_000
+const SCREEN_POLL_MS = 250
+
+type Json = Record<string, unknown>
+const obj = (v: unknown): Json | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : null)
+
+/** `.claude.json` 里此刻登着的订阅账号。没有 = 没登录,或用的是 API key。 */
+export function subscriptionAccount(config: unknown): { uuid: string; subscriptionType: string | null } | null {
+  const a = obj(obj(config)?.['oauthAccount'])
+  const uuid = a?.['accountUuid']
+  if (typeof uuid !== 'string' || !uuid) return null
+  const org = a?.['organizationType'] // `claude_team` / `claude_max` / …
+  return { uuid, subscriptionType: typeof org === 'string' && org ? org.replace(/^claude_/, '') : null }
 }
 
-/** 一次直取的原始回包 + 取到的时刻。 */
-export interface OAuthUsageFetch {
-  json: unknown
+export interface CliUsageSnapshot {
+  json: Json
   fetchedAt: number
-  subscriptionType: string | null
 }
 
-/**
- * 60 秒问一次。原来只为券单时是 5 分钟(券几周才变一次);现在这份回包也是 pill 的权威用量,
- * 5 小时那格每 1% 大约 3 分钟,5 分钟太粗。60 秒对按令牌的限流仍然很轻(实测限流窗口在秒级)。
- * 失败也缓存(throttleAsync 的既定语义),免得凭据过期期间每次来问都去读一次 keychain。
- */
-const USAGE_FETCH_TTL_MS = 60_000
-const throttled = throttleAsync(USAGE_FETCH_TTL_MS, () => fetchOAuthUsage())
-
-/** IPC 入口:TTL 内给缓存。 */
-export async function readResetVouchers(): Promise<ResetVouchers | null> {
-  const r = await throttled.get()
-  if (!r) return null
-  const parsed = parseResetVouchers(r.json, r.fetchedAt)
-  if (!parsed) {
-    const ce = (r.json as { cedar_ember?: { ineligible_reason?: unknown } } | null)?.cedar_ember
-    noteSwallowed('usage:vouchers', `rejected:${String(ce?.ineligible_reason ?? 'unrecognized-shape')}`, { ctx: cliUserAgent() })
-  }
-  return parsed
+/** CLI 记下的那份回包。**换过账号之后剩下的旧账号那份不算**。 */
+export function cachedUtilization(config: unknown, accountUuid: string): CliUsageSnapshot | null {
+  const c = obj(obj(config)?.['cachedUsageUtilization'])
+  const json = obj(c?.['utilization'])
+  const at = c?.['fetchedAtMs']
+  if (!json || typeof at !== 'number' || c?.['accountUuid'] !== accountUuid) return null
+  return { json, fetchedAt: at }
 }
 
 /**
@@ -186,9 +103,7 @@ export function usageFromEndpoint(json: unknown, subscriptionType: string | null
  * `{kind:'weekly_scoped', group:'weekly', percent:82, percent_precise:81.6, resets_at:'…',
  *   scope:{model:{id:null, display_name:'Fable'}, surface:null}}`。
  *
- * ⚠️ **不照 CLI 的 allowlist 过滤**。CLI 的 `model_scoped` 只放行 GrowthBook 那份「overage-included
- * models」名单里的模型(CLI 源码 `$jn`/`kXe`),Fable 不在里面 —— 于是 SDK 那条路从来不给它。
- * 但 claude.ai 后台照样列出 Fable,而且它是**最先撞墙**的那一格:2026-12-07 All models 51%、
+ * ⚠️ **不照 CLI 的 allowlist 过滤**,`limits` 里有几个模型就给几格。Fable 往往是**最先撞墙**的那一格:2026-12-07 All models 51%、
  * Fable 82%,Fable 会话里 CLI 的「本周用量 78%」说的就是它,pill 上却找不到对应的数。
  *
  * 只收 `group:'weekly'`、`scope.model.display_name` 是非空串、`surface` 为空的条目:session/weekly_all
@@ -221,87 +136,205 @@ export function modelScopedFromLimits(
   return out
 }
 
-let lastDirect: { src: OAuthUsageFetch; usage: AccountUsage } | null = null
-
-/**
- * pill 的权威用量。直取失败时沿用上一份成功的,但只在 {@link USAGE_AUTHORITY_TRUST_MS} 以内 ——
- * 再老就返回 null,让 readUsage 退回问会话(那条路至少还在涨)。
- *
- * 同一份回包返回**同一个对象**:渲染侧 45 秒问一次、这里 60 秒才真取一次,不必每次造新对象。
- */
-export async function readDirectUsage(now: () => number = Date.now): Promise<AccountUsage | null> {
-  const r = await throttled.get()
-  if (r && lastDirect?.src !== r) {
-    const u = usageFromEndpoint(r.json, r.subscriptionType, r.fetchedAt)
-    if (u) lastDirect = { src: r, usage: u }
-    else noteSwallowed('usage:direct', 'unrecognized-shape')
-  }
-  if (!lastDirect) return null
-  return now() - (lastDirect.usage.fetchedAt ?? 0) < USAGE_AUTHORITY_TRUST_MS ? lastDirect.usage : null
+export interface CliUsageDeps {
+  now: () => number
+  readConfig: () => Promise<unknown>
+  /**
+   * 开一次 `/usage` 界面,等到 `done()` 为真或超时才回。`done` 每隔 {@link SCREEN_POLL_MS} 问一次。
+   */
+  openScreen: (done: () => Promise<boolean>) => Promise<void>
 }
 
-/**
- * 429 之后隔多久补发那**唯一一次**。null = 不补(服务端要我们等的比一个轮询周期的零头还久)。
- *
- * 为什么要补:这个接口按令牌限流,窗口在秒级(2026-11-27 实测:两次相隔 0.5s,后一次 429、
- * `Retry-After: 0`;单独发都是 200)。而 Selena 起来的那一秒,还有别的东西(很可能是同一秒
- * 恢复出来的那批 CLI 会话)也在打它,而且跟我们的 5 分钟节流同相 —— 实测连续三轮都落在
- * `:x9:08`、三轮全 429,礼盒于是一直不出来。错开几秒就过,所以补一次、带抖动;**只补一次**,
- * 最坏每轮多一个请求,不会变成连发。
- */
-export function retryDelayAfter429(retryAfter: string | null, rand: () => number = Math.random): number | null {
-  const secs = retryAfter === null ? 0 : Number(retryAfter)
-  const asked = Number.isFinite(secs) && secs > 0 ? secs * 1000 : 0
-  if (asked > 30_000) return null
-  return Math.max(asked, 3_000) + Math.floor(rand() * 4_000)
+export interface CliUsage {
+  /**
+   * pill 的权威用量。`ask` = 随便找一段活着的本机会话问一次 `get_usage`(答什么不重要,要的是它顺手
+   * 刷新那份缓存)。查不到时沿用上一份,但只在 {@link USAGE_AUTHORITY_TRUST_MS} 以内 —— 再老就给 null,
+   * 让 readUsage 退回会话自己的答案。同一份回包返回**同一个对象**。
+   */
+  readUsage: (ask: () => Promise<unknown>) => Promise<AccountUsage | null>
+  /** 券单。null = 还没拿到过(渲染侧保留它自己存的那份)。 */
+  readVouchers: () => Promise<ResetVouchers | null>
 }
 
-const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+export function createCliUsage(deps: CliUsageDeps): CliUsage {
+  let account: string | null = null
+  let latest: { fetchedAt: number; usage: AccountUsage } | null = null
+  let vouchers: ResetVouchers | null = null
+  /** 上次开界面的时刻,以及那一趟有没有拿到券单。 */
+  let screen: { at: number; gotVouchers: boolean } | null = null
 
-/**
- * 拉一次 `/api/oauth/usage`。拉不到(没凭据 / 过期 / 没 scope / 网络 / 非 200 / 不是 JSON)一律 null,
- * 原因进运行日志(`usage:vouchers`,swallow 限流);**不抛**。429 补发一次,见 {@link retryDelayAfter429}。
- */
-export async function fetchOAuthUsage(
-  now: () => number = Date.now,
-  wait: (ms: number) => Promise<void> = sleep
-): Promise<OAuthUsageFetch | null> {
-  const creds = parseCreds((await readCredsText()) ?? '')
-  const why = credsUnusableReason(creds, now())
-  if (why || !creds) {
-    noteSwallowed('usage:vouchers', why ?? 'no-creds')
-    return null
+  /** 读一遍缓存,把里面的用量和券单收下。回那份缓存的取数时刻;没登录 = null。 */
+  async function take(): Promise<number | null> {
+    const config = await deps.readConfig()
+    const acct = subscriptionAccount(config)
+    if (acct?.uuid !== account) {
+      account = acct?.uuid ?? null
+      latest = vouchers = screen = null
+    }
+    if (!acct) return null
+    const snap = cachedUtilization(config, acct.uuid)
+    if (!snap) return 0
+    if (latest?.fetchedAt !== snap.fetchedAt) {
+      const usage = usageFromEndpoint(snap.json, acct.subscriptionType, snap.fetchedAt)
+      if (usage) latest = { fetchedAt: snap.fetchedAt, usage }
+      else noteSwallowed('usage:cli', 'unrecognized-shape')
+    }
+    // 会话刷新的那份不带券单,这时 parse 给 null:券单不动,**不是**「没有券了」。
+    if (vouchers?.fetchedAt !== snap.fetchedAt) vouchers = parseResetVouchers(snap.json, snap.fetchedAt) ?? vouchers
+    return snap.fetchedAt
   }
-  const get = (): Promise<Response> =>
-    fetch(USAGE_URL, {
-      headers: {
-        Authorization: `Bearer ${creds.accessToken}`,
-        'anthropic-beta': 'oauth-2025-04-20',
-        'User-Agent': cliUserAgent(),
-        Accept: 'application/json'
-      },
-      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS)
+
+  async function runScreen(): Promise<void> {
+    const startedAt = deps.now()
+    screen = { at: startedAt, gotVouchers: false }
+    const got = (): boolean => vouchers !== null && vouchers.fetchedAt >= startedAt
+    await deps.openScreen(async () => {
+      await take()
+      return got()
     })
+    // 换过账号的话 take 已经把 screen 清掉了,那就让它保持「没开过」。
+    if (screen) screen = { at: startedAt, gotVouchers: got() }
+    if (!got()) noteSwallowed('usage:cli', 'no-vouchers')
+  }
+
+  async function refresh(ask: (() => Promise<unknown>) | null): Promise<void> {
+    let at = await take()
+    if (at === null) return
+    const age = (): number => deps.now() - (at ?? 0)
+    const sinceScreen = (): number => (screen ? deps.now() - screen.at : Infinity)
+    if (age() >= SCREEN_MIN_AGE_MS && sinceScreen() >= (screen?.gotVouchers ? VOUCHERS_EVERY_MS : SCREEN_RETRY_MS)) {
+      await runScreen()
+      at = await take()
+    }
+    if (!ask || at === null || age() < FRESH_MS) return
+    await ask()
+    at = await take()
+    // 一段能问的会话都没有(刚启动、开着的全是别的引擎或网关账号)—— 用量也靠开界面。
+    if (at !== null && age() >= SCREEN_MIN_AGE_MS && sinceScreen() >= SCREEN_RETRY_MS) {
+      await runScreen()
+      await take()
+    }
+  }
+
+  // 排队而不是合并:pill 和礼盒带的参数不同。后到的那个看到的多半已经是新缓存,读一遍文件就回。
+  let queue: Promise<void> = Promise.resolve()
+  const queued = (ask: (() => Promise<unknown>) | null): Promise<void> => {
+    queue = queue.then(() => refresh(ask)).catch((err) => noteSwallowed('usage:cli', err))
+    return queue
+  }
+
+  return {
+    async readUsage(ask) {
+      await queued(ask)
+      return latest && deps.now() - latest.fetchedAt < USAGE_AUTHORITY_TRUST_MS ? latest.usage : null
+    },
+    async readVouchers() {
+      await queued(null)
+      return vouchers
+    }
+  }
+}
+
+// ── 真的那一套 IO ───────────────────────────────────────────────────────────
+
+function configPath(): string {
+  return join(process.env['CLAUDE_CONFIG_DIR'] || homedir(), '.claude.json')
+}
+
+async function readConfig(): Promise<unknown> {
   try {
-    let res = await get()
-    if (res.status === 429) {
-      const ra = res.headers.get('retry-after')
-      const delay = retryDelayAfter429(ra)
-      // 头记下来:限流窗口到底多大,攒几条就看得出来。
-      noteSwallowed('usage:vouchers', `http 429 retry-after=${ra ?? '-'} → ${delay === null ? '不补' : `${delay}ms 后补一次`}`)
-      if (delay !== null) {
-        await wait(delay)
-        res = await get()
-      }
-    }
-    if (!res.ok) {
-      noteSwallowed('usage:vouchers', `http ${res.status}`)
-      return null
-    }
-    const json: unknown = await res.json()
-    return { json, fetchedAt: now(), subscriptionType: creds.subscriptionType }
-  } catch (err) {
-    noteSwallowed('usage:vouchers', err)
+    return JSON.parse(await readFile(configPath(), 'utf8'))
+  } catch {
     return null
   }
 }
+
+/**
+ * 交互界面第一次开会先停在主题选择、再停在「信任这个目录吗」。Selena 自己的配置目录从没在终端里
+ * 用过,两样都没记过 —— 替那个**空目录**记上(别的项目一个都不碰)。缺了才写。
+ *
+ * `.claude.json` 是 CLI 的文件,可能正有会话在写:照 CLI 的规矩先占 `<文件>.lock` 这个目录,
+ * 占不到就算了,这一趟多半查不到,下次再来。
+ */
+async function acceptFirstRunPrompts(cwd: string): Promise<void> {
+  const path = configPath()
+  const ready = (c: Json | null): boolean =>
+    c?.['hasCompletedOnboarding'] === true && obj(obj(c?.['projects'])?.[cwd])?.['hasTrustDialogAccepted'] === true
+  if (ready(obj(await readConfig()))) return
+  const lock = `${path}.lock`
+  try {
+    await mkdir(lock)
+  } catch {
+    return
+  }
+  const tmp = `${path}.${process.pid}.selena.tmp`
+  try {
+    const c = obj(JSON.parse(await readFile(path, 'utf8')))
+    if (!c || ready(c)) return
+    const projects = obj(c['projects']) ?? {}
+    const next = {
+      ...c,
+      hasCompletedOnboarding: true,
+      projects: { ...projects, [cwd]: { ...obj(projects[cwd]), hasTrustDialogAccepted: true } }
+    }
+    await writeFile(tmp, JSON.stringify(next, null, 2), { mode: 0o600 })
+    await rename(tmp, path)
+  } finally {
+    await rm(tmp, { force: true })
+    await rmdir(lock)
+  }
+}
+
+/** 用量是订阅账号自己的,不掺进程里别处带来的网关地址、令牌和会话变量。 */
+export function screenEnv(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(env)) if (v !== undefined && !/^(CLAUDE|ANTHROPIC)/.test(k)) out[k] = v
+  const dir = env['CLAUDE_CONFIG_DIR']
+  return {
+    ...out,
+    ...(dir ? { CLAUDE_CONFIG_DIR: dir } : {}),
+    TERM: 'xterm-256color',
+    DISABLE_AUTOUPDATER: '1',
+    CLAUDE_CODE_SKIP_PROMPT_HISTORY: '1',
+    // 不设的话 2.1.356 会先弹一个「自动压缩默认值变了,要不要应用」的框,挡在用量页前面。
+    CLAUDE_CODE_AUTO_COMPACT_WINDOW: '250000'
+  }
+}
+
+async function openScreen(done: () => Promise<boolean>): Promise<void> {
+  const dir = join(claudeHomeDir(), 'selena-usage')
+  await mkdir(dir, { recursive: true })
+  const cwd = await realpath(dir)
+  await acceptFirstRunPrompts(cwd)
+  const { spawn } = await import('node-pty')
+  const pty = spawn(claudeBinPath(), ['--safe-mode', '--setting-sources', '', '/usage'], {
+    cwd,
+    cols: 120,
+    rows: 40,
+    env: screenEnv(process.env)
+  })
+  let exited = false
+  pty.onExit(() => {
+    exited = true
+  })
+  const debug = !!process.env['SELENA_DEBUG']
+  // 输出必须有人读走,否则管子满了 CLI 会卡住。
+  pty.onData((d) => {
+    if (debug) console.error('[usage:cli]', JSON.stringify(d))
+  })
+  const until = Date.now() + SCREEN_TIMEOUT_MS
+  try {
+    while (!exited && Date.now() < until && !(await done())) await new Promise((r) => setTimeout(r, SCREEN_POLL_MS))
+  } finally {
+    if (!exited) {
+      pty.kill()
+      setTimeout(() => {
+        if (!exited) pty.kill('SIGKILL')
+      }, 5_000).unref()
+    }
+  }
+}
+
+const shared = createCliUsage({ now: Date.now, readConfig, openScreen })
+export const readCliUsage = shared.readUsage
+export const readResetVouchers = shared.readVouchers

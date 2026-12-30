@@ -9,8 +9,8 @@ import { mcpToolToken } from '../shared/mcp'
  * trailing-`*` prefix wildcard (`mcp__github__*`).
  *
  * Shared by BOTH permission surfaces — the butler's three tiers
- * ({@link ./butler-permissions.ts}, which re-exports this) and (per
- * MODEL-CONFIG-BACKLOG §5) the main chat's persistent allow/deny lists. One matcher,
+ * ({@link ./butler-permissions.ts}, which re-exports this) and
+ * the main chat's persistent allow/deny lists. One matcher,
  * so a rule the user types in either settings panel behaves identically. The rule
  * strings themselves are shaped/limited by `shared/perm-rules.ts`.
  *

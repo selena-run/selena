@@ -1,7 +1,7 @@
-// 设置→通用 最上面那几项(个人信息):名字 / 联系邮箱 / 职位。
+// 设置→通用 最上面那几项(个人信息):名字 / 职位。
 //
-// 这些值原来都写死在代码里(题注里的名字、VAPID 的 mailto、告警裁判提示词里的「SRE」)。
-// 形状与校验见 shared/profile.ts,落盘与下游(VAPID 等)见 main/profile.ts。
+// 这些值原来都写死在代码里(题注里的名字、告警裁判提示词里的「SRE」)。
+// 形状与校验见 shared/profile.ts,落盘见 main/profile.ts。
 //
 // 文本框都是「失焦才提交」:逐键提交会让主进程的 coerce(trim、换行压空格)在用户还没打完
 // 时就把字吃掉。提交后用主进程回的那份覆盖本地草稿 —— 被丢掉的值当场看得见,不会默默留在框里
@@ -9,15 +9,14 @@
 
 import { useEffect, useState } from 'react'
 import type { UserProfile } from '../../shared/profile'
-import { MAX_PROFILE_EMAIL, MAX_PROFILE_NAME, MAX_PROFILE_ROLE } from '../../shared/profile'
+import { MAX_PROFILE_NAME, MAX_PROFILE_ROLE } from '../../shared/profile'
 import { fieldId } from './settings-shared'
 import { useProfile } from './use-profile'
 
-type Draft = { name: string; email: string; role: string }
+type Draft = { name: string; role: string }
 
 const toDraft = (p: UserProfile): Draft => ({
   name: p.name,
-  email: p.email,
   role: p.role
 })
 
@@ -27,13 +26,10 @@ export function ProfileSettings(): React.JSX.Element {
   // 别处(另一扇窗)改了,或者主进程 coerce 改写了值:以落盘那份为准。
   useEffect(() => setD(toDraft(profile)), [profile])
 
-  const [badEmail, setBadEmail] = useState('')
-
   const commit = (): void => {
-    const want: UserProfile = { name: d.name, email: d.email, role: d.role }
+    const want: UserProfile = { name: d.name, role: d.role }
     void window.api.profile.set(want).then((saved) => {
       setD(toDraft(saved))
-      setBadEmail(want.email.trim() !== '' && saved.email === '' ? want.email.trim() : '')
     })
   }
   const field =
@@ -60,25 +56,6 @@ export function ProfileSettings(): React.JSX.Element {
           onBlur={commit}
           onKeyDown={enterBlurs}
         />
-      </div>
-
-      <div className="settings__field" id={fieldId('profile-email')}>
-        <span className="settings__label">联系邮箱</span>
-        <span className="settings__hint">
-          只用在一处:手机网页版推送(Web Push)要求发送方留一个联系地址,推送服务出问题时会写信到这里。留空就用占位地址
-          noreply@example.com,推送照常能用。
-        </span>
-        <input
-          className="settings__input"
-          type="email"
-          maxLength={MAX_PROFILE_EMAIL}
-          placeholder="you@example.com"
-          value={d.email}
-          onChange={field('email')}
-          onBlur={commit}
-          onKeyDown={enterBlurs}
-        />
-        {badEmail && <span className="settings__hint">「{badEmail}」不像一个邮箱地址,没有保存。</span>}
       </div>
 
       <div className="settings__field" id={fieldId('profile-role')}>

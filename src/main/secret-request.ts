@@ -1,5 +1,6 @@
 // request_secret 弹卡要值的那一段(值进保险箱、「记住」、审计)—— MAIN PROCESS ONLY。
-// 本机 Claude(agent.ts)和本机 Codex(harness/codex-local.ts)共用:两边只有「值怎么送进命令」不同。
+// 本机的 Claude(agent.ts)、Codex(harness/codex-local.ts)、Cursor(harness/cursor-local.ts)共用:
+// 几边只有「值怎么送进命令」不同。
 
 import type { SecretRequester } from './butler-tools/secrets'
 import type { SessionHandlers } from './harness/driver'

@@ -28,7 +28,7 @@ mkdirSync(SHOTS, { recursive: true })
 const P = projects()
 const RUN = 't1'
 
-// 和 chat-views.tsx / mobile 的 chat-view.ts 里那句逐字相同(探针不 import 渲染层模块)。
+// 和 chat-views.tsx 里那句逐字相同(探针不 import 渲染层模块)。
 const NOTE = '这段只有你看得见 —— 没进上下文,她不知道自己说过'
 
 const { app, page } = await launchApp({

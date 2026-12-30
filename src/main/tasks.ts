@@ -599,7 +599,7 @@ export function getSnapshot(): TasksSnapshot {
  * `source` is honored (default `{kind:'manual'}`) so a caller that is NOT an external
  * importer can still stamp provenance — the butler creates tasks this way rather than
  * through `importTasks`, whose `imp:<kind>:<externalId>` dedupe + field-overwrite
- * semantics only make sense for re-runnable syncs (BUTLER-BACKLOG G1, option b).
+ * semantics only make sense for re-runnable syncs.
  */
 export function addTask(input: unknown): OrgTask {
   const s = load()

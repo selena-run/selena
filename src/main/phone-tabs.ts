@@ -27,6 +27,7 @@ import { createWriter, readJson } from './store-file'
 import { loadState } from './store'
 import { pinTitle, unpinTitle } from './tab-title-pin'
 import { CH } from '../shared/api/channels'
+import type { TabPast } from '../shared/api/agent'
 
 /** 一条还没被渲染层认领的新对话。**只有壳,没有日志** —— 日志本来就走事件环 + store:save。 */
 export interface TabStub {
@@ -43,12 +44,16 @@ export interface TabStub {
   title?: string
   /** 开的时候就定好的模型(插件开的对话)。 */
   model?: string
+  /** 从历史里接回来的那种才有(见 {@link TabPast})。 */
+  past?: TabPast
 }
 
-/** 不是人在手机上点出来的那种(插件开的,见 plugins/agent-session.ts)多带的几样。 */
+/** 新开时可以带的几样:插件开的对话(plugins/agent-session.ts),和手机上接回来的历史会话。 */
 export interface NewTabOptions {
   title?: string
   model?: string
+  /** 接的是哪段历史会话。`sessionId` 当场就进存根,下一句话直接 resume 它。 */
+  past?: TabPast
   /** 标题就用给的这个,不让智能标题盖掉。只管到这次运行结束。 */
   pinTitle?: boolean
   /** 开出来就切过去(只对开着的窗口有用)。 */
@@ -72,6 +77,15 @@ function closedFile(): string {
   return join(app.getPath('userData'), 'remote-tabs-closed.json')
 }
 
+/** 形状不对就当没有(那段照样接得上,只是电脑上不补旧记录)。 */
+function coercePast(v: unknown): TabPast | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const { sessionId, items } = v as Record<string, unknown>
+  if (typeof sessionId !== 'string' || !sessionId) return undefined
+  if (typeof items !== 'number' || !Number.isInteger(items) || items < 0) return undefined
+  return { sessionId, items }
+}
+
 /** 盘上的东西一律 UNTRUSTED —— 形状不对就当没有。 */
 function coerce(raw: unknown): TabStub[] {
   if (!Array.isArray(raw)) return []
@@ -81,8 +95,9 @@ function coerce(raw: unknown): TabStub[] {
         !!x && typeof x === 'object' && typeof (x as TabStub).id === 'string' && typeof (x as TabStub).projectId === 'string'
     )
     // sessionId 形状不对就丢掉这个字段(不丢整条):它会原样变成下一轮的 resume。
-    .map(({ sessionId, title, model, ...rest }) => ({
+    .map(({ sessionId, title, model, past, ...rest }) => ({
       ...rest,
+      ...(coercePast(past) ? { past: coercePast(past) } : {}),
       ...(typeof model === 'string' && model ? { model } : {}),
       ...(typeof sessionId === 'string' && sessionId ? { sessionId } : {}),
       ...(typeof title === 'string' && title ? { title } : {})
@@ -104,20 +119,16 @@ function save(list: TabStub[]): void {
 }
 
 /**
- * 超过上限时**先丢一句都没跑过的**(没有 sessionId 的空壳),再丢最老的。上限本来是挡"连点
- * 二十下新对话"的;跑过的那段有真内容,被一个空壳挤掉就是整段对话凭空消失。
+ * 超过上限时**先丢一句都没跑过的**(没有 sessionId 的空壳),再丢从历史里接回来的(还能再接一次),
+ * 最后才丢最老的。上限本来是挡"连点二十下新对话"的;手机上新聊的那段被一个空壳、或者被随手翻开的
+ * 几段历史挤掉,就是整段对话从列表里凭空消失。
  */
 function capStubs(list: TabStub[]): TabStub[] {
-  let drop = list.length - MAX_PENDING
-  if (drop <= 0) return list
-  const out = list.filter((s) => {
-    if (drop > 0 && !s.sessionId) {
-      drop--
-      return false
-    }
-    return true
-  })
-  return out.slice(-MAX_PENDING)
+  const dropFirst = (l: TabStub[], which: (s: TabStub) => boolean): TabStub[] => {
+    let drop = l.length - MAX_PENDING
+    return drop <= 0 ? l : l.filter((s) => !(drop > 0 && which(s) && drop--))
+  }
+  return dropFirst(dropFirst(list, (s) => !s.sessionId), (s) => !!s.past).slice(-MAX_PENDING)
 }
 
 function coerceClosed(raw: unknown): string[] {
@@ -160,12 +171,18 @@ export function createRemoteTab(want?: string, opts: NewTabOptions = {}): { id: 
     projectId,
     createdAt: new Date().toISOString(),
     ...(opts.title ? { title: opts.title } : {}),
-    ...(opts.model ? { model: opts.model } : {})
+    ...(opts.model ? { model: opts.model } : {}),
+    ...(opts.past ? { sessionId: opts.past.sessionId, past: opts.past } : {})
   }
   if (opts.pinTitle && opts.title) pinTitle(id)
 
   // 两条路都要登记进 `recent` —— 它管的是"落盘之前手机能不能打开它",和走哪条路无关。
-  recent.set(id, { projectId, projectName })
+  recent.set(id, {
+    projectId,
+    projectName,
+    ...(opts.title ? { title: opts.title } : {}),
+    ...(opts.past ? { sessionId: opts.past.sessionId, past: opts.past } : {})
+  })
   if (recent.size > MAX_PENDING * 2) recent.delete(recent.keys().next().value as string)
 
   if (BrowserWindow.getAllWindows().some((w) => !w.isDestroyed())) {
@@ -183,18 +200,43 @@ export function createRemoteTab(want?: string, opts: NewTabOptions = {}): { id: 
  * 出现在 `selena-state.json` 里,中间有几百毫秒;没有窗口时更是**永远不会**出现。
  * 而手机点完就要立刻打开它。少了这张表,那一下就是一句"这段对话已经不在了"(e2e 抓到的)。
  *
- * 只在内存里、只留最近几条 —— 它的寿命只需要覆盖"落盘之前"那一小段。重启之后靠盘上的存根
- * 顶上(见 `recentRemoteTab`)。
+ * 只在内存里、只留最近几条 —— 它的寿命只需要覆盖"落盘之前"那一小段,落了盘就划掉
+ * (`noteTabsLanded`)。重启之后靠盘上的存根顶上(见 `recentRemoteTab`)。
  */
-const recent = new Map<string, { projectId: string; projectName: string; sessionId?: string }>()
+const recent = new Map<string, Omit<UnclaimedTab, 'createdAt'>>()
 
-/** 一段还没落进 `tabs[]` 的手机对话。`createdAt`/`title` 只有盘上存根那一路有。 */
+/** 一段还没落进 `tabs[]` 的手机对话。`createdAt` 只有盘上存根那一路有。 */
 export interface UnclaimedTab {
   projectId: string
   projectName: string
   sessionId?: string
   createdAt?: string
   title?: string
+  past?: TabPast
+}
+
+/**
+ * 这些 id 已经在 `tabs[]` 里了 —— 从内存表里划掉,往后以 `tabs[]` 为准。
+ *
+ * 不划的话,这段在**电脑上**被关掉之后,这张表还说它在:手机上从历史里再点它,接到的是一个电脑上
+ * 已经没有的标签页,说的话在电脑上看不见。跟着 `store:save` 调(store-ipc.ts)。
+ */
+export function noteTabsLanded(ids: readonly string[]): void {
+  for (const id of ids) recent.delete(id)
+}
+
+/**
+ * 接着这段历史会话的那条 tab(没有就是 `null`)。手机上再点同一段历史时回到它,不另开一条 ——
+ * 同一个会话被两条标签页各自 resume,两边的历史就此分叉。口径同桌面的 `openHistorySession`。
+ */
+export function tabForSession(sessionId: string): { id: string; projectId: string; projectName: string } | null {
+  const tab = loadState().tabs.find((t) => (pendingTabMeta(t.id)?.sessionId ?? t.sessionId) === sessionId && !closing.has(t.id))
+  if (tab) return { id: tab.id, projectId: tab.projectId, projectName: projectNameOf(tab.projectId) }
+  for (const id of pendingTabIds()) {
+    const t = recentRemoteTab(id)
+    if (t?.sessionId === sessionId) return { id, projectId: t.projectId, projectName: t.projectName }
+  }
+  return null
 }
 
 /**
@@ -211,7 +253,8 @@ export function recentRemoteTab(id: string): UnclaimedTab | null {
     projectName: r?.projectName ?? projectNameOf(stub?.projectId ?? ''),
     ...((stub?.sessionId ?? r?.sessionId) ? { sessionId: stub?.sessionId ?? r?.sessionId } : {}),
     ...(stub?.createdAt ? { createdAt: stub.createdAt } : {}),
-    ...(stub?.title ? { title: stub.title } : {})
+    ...((stub?.title ?? r?.title) ? { title: stub?.title ?? r?.title } : {}),
+    ...((stub?.past ?? r?.past) ? { past: stub?.past ?? r?.past } : {})
   }
 }
 

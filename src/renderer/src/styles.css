@@ -413,7 +413,7 @@
   --ok: #157347;
   --err: #b42318;
   /* 两个**假活**的别名 —— 它们没定义过,但因为带着字面 fallback 所以"能跑",于是烂了很久。
-     `--bad` 是从 src/mobile/src/style.css 抄来的词汇;`--line` 兜的是 rgba(0,0,0,0.08),
+     `--line` 兜的是 rgba(0,0,0,0.08),
      **暗色主题下那条边框等于不存在**(黑上加黑)。这类比硬失效更难发现,所以 lint 的 W1
      和 E1 必须一起抓:只修硬失效,假活会继续烂着。
      ⚠️ 同样定义成**别名**而不是改引用名 —— 见上面 --fg 那段的理由。 */
@@ -1549,8 +1549,7 @@ img.avatar--raw {
    见 App.tsx 里 butlerBusy 的来路。
 
    四件事是想清楚了(并且对着 3× 放大图改过两轮)才这么写的:
-   ① **呼吸的是尺寸和光,不是 opacity**:调透明度会把这张脸淡进淡出,读成"她时有时无"
-      (手机端表达同一件事的那条也踩过同一个坑,见 mobile/src/style.css 的 `.brandline--work`)。
+   ① **呼吸的是尺寸和光,不是 opacity**:调透明度会把这张脸淡进淡出,读成"她时有时无"。
       `scale` 才是呼吸的本体 —— 只靠光晕,在浅色标题栏上紫光和白底对比太低,几乎读不出来;
       而 transform 不参与布局,胀 8% 也不会把左右两枚按钮推开。
    ② 挂在头像上、**不挂在按钮上**:按钮是 30×26 的圆角矩形,光从它身上发出来是一片
@@ -4347,9 +4346,9 @@ label.ea__pick {
 }
 
 /* ── 「停一下」──────────────────────────────────────────────────────────────
-   在对话**下面**、且在滚动区**里面**,照手机端 chat-view.ts 的规矩(那里 2026-08-06
-   拍板并写了理由:她在输出时视口贴着底,按钮放上面 = 要停她得先往回滚一整屏)。
-   样式也照手机端那一行 sec__head:没有边框没有底、只有一枚危险色的字。 */
+   在对话**下面**、且在滚动区**里面**,2026-08-06 拍板的规矩:
+   她在输出时视口贴着底,按钮放上面 = 要停她得先往回滚一整屏。
+   没有边框没有底、只有一枚危险色的字。 */
 .butler__stopbar {
   display: flex;
   justify-content: flex-end;
@@ -20857,8 +20856,7 @@ button.mg-item:hover {
   text-align: left;
 }
 
-/* Header row gets a tinted band + bolder ink, matching the PWA's chat markdown
-   (.md th there uses --accent-soft). Without it the header is indistinguishable
+/* Header row gets a tinted band + bolder ink. Without it the header is indistinguishable
    from the first data row — a grid of same-looking cells with no entry point.
    --accent-tint is a color-mix off --accent, so it follows light/dark and any
    forced theme on its own. */

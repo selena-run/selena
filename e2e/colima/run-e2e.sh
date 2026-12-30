@@ -19,8 +19,7 @@ export SELENA_NODE_TOKEN="$TOKEN"
 export SELENA_NODE_CWD_ROOT="$HOME/selena-node/work"
 export SELENA_NODE_HOST=0.0.0.0
 export SELENA_NODE_PORT=8790
-export CLAUDE_CODE_OAUTH_TOKEN="$(cat ~/.claude/.oauth-token)"
-echo "[runner] OAUTH len=${#CLAUDE_CODE_OAUTH_TOKEN} host=$SELENA_NODE_HOST root=$SELENA_NODE_CWD_ROOT"
+echo "[runner] host=$SELENA_NODE_HOST root=$SELENA_NODE_CWD_ROOT"
 
 # 1) 节点后台起(输出重定向到日志,不占 ssh 通道 stdout)
 node selena-harness-node.cjs > hn-vm.log 2>&1 &

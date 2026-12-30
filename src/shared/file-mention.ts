@@ -277,8 +277,7 @@ export function expandHomeMention(path: string, home: string): string {
 // 代价说清楚:她在正文里提到一个**这段会话没碰过**的文件(纯讨论,没读没写),这个函数
 // 就落不到路径上,而电脑上点得开。这是刻意的,不是漏做。
 //
-// ⚠️ **2026-09:这不再是手机上的最终答案。** `resolveMention` 落空之后,手机端(chat-view.ts
-// 的 `hydrateMentions`)会把这段提及标成"可点、待服务端现查",点了发 `mention.resolve`
+// ⚠️ **2026-09:这不再是手机上的最终答案。** `resolveMention` 落空之后,手机端会把这段提及标成"可点、待服务端现查",点了发 `mention.resolve`
 // (主进程 phone-ops.ts)按 `chatId` 对应的项目根去核实。这个函数本身**没有变**——它仍然只做
 // "这段会话已知的路径里能不能对上",现查那条路是调用方在它落空之后另起的一段,不在这份纯函数
 // 里。取舍为什么变了,写在 `shared/remote.ts` 的 `'mention.resolve'` 条目上。
@@ -287,7 +286,7 @@ export function expandHomeMention(path: string, home: string): string {
  * 正文里写的那个名字 → 这段会话里的哪条绝对路径。**纯函数,单测钉的就是它。**
  *
  * @param mention 正文里写的原样(裸名 `chat-view.ts`,或一截路径 `src/mobile/src/chat-view.ts`)
- * @param known 这段会话里出现过的绝对路径(手机端自己从工具卡上攒的,见 mobile/chat-view.ts)
+ * @param known 这段会话里出现过的绝对路径(手机端自己从工具卡上攒的)
  * @returns 唯一命中的绝对路径;没命中、或者好几个都像,都返回 null
  */
 export function resolveMention(mention: string, known: readonly string[]): string | null {

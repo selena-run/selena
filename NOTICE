@@ -26,6 +26,27 @@ Catppuccin Icons for VSCode (file icons)
   src/renderer/src/icons/catppuccin/
   License: src/renderer/src/icons/catppuccin/LICENSE
 
+LXGW Marker Gothic (font, subset)
+  Copyright 2024 The LXGW Marker Gothic Project Authors
+  https://github.com/lxgw/LxgwMarkerGothic
+  SIL Open Font License 1.1
+  plugins/public/kindle/src/fonts/LXGWMarkerGothic-subset.ttf
+  License: plugins/public/kindle/licenses/OFL-LXGWMarkerGothic.txt
+
+ZCOOL KuaiLe (font, subset)
+  Copyright 2018 The ZCOOL KuaiLe Project Authors
+  https://github.com/googlefonts/zcool-kuaile
+  SIL Open Font License 1.1
+  plugins/public/kindle/src/fonts/ZCOOLKuaiLe-subset.ttf
+  License: plugins/public/kindle/licenses/OFL-ZCOOLKuaiLe.txt
+
+Xiaolai (font, subset)
+  Copyright 2020-2024 LXGW; Copyright 2014 Nozomi Seto
+  https://github.com/lxgw/kose-font
+  SIL Open Font License 1.1
+  plugins/public/skin-shouzhang/src/fonts/xiaolai-gb2312.woff2
+  License: plugins/public/skin-shouzhang/licenses/OFL-xiaolai.txt
+
 ------------------------------------------------------------------------------
 npm dependencies with licenses other than MIT / ISC / BSD / Apache-2.0
 ------------------------------------------------------------------------------
@@ -39,6 +60,11 @@ D2 (@terrastruct/d2), used unmodified by the main process to render d2 diagrams
   https://github.com/terrastruct/d2
   Mozilla Public License 2.0
   Source code is available at the URL above.
+
+resvg (@resvg/resvg-wasm), bundled unmodified into the kindle plugin
+  https://github.com/yisibl/resvg-js
+  Mozilla Public License 2.0
+  License: plugins/public/kindle/licenses/MPL-2.0-resvg-wasm.txt
 
 DOMPurify
   https://github.com/cure53/DOMPurify

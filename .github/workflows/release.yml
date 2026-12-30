@@ -1,0 +1,96 @@
+name: 发布安装包
+
+# 推一个 vX.Y.Z 的 tag:各平台各自打安装包 → 挂到同名 Release。
+# 文件名不带版本号(Selena-mac-arm64.dmg 这样),官网的下载按钮链到 releases/latest/download/<文件名>,
+# 发了新版本不用改官网。改文件名要连着改官网。
+#
+# 手动触发(workflow_dispatch)只打包、不发布,产物在这次运行的 Artifacts 里,用来试打包。
+#
+# 三个平台包必须都成功才发布。Windows 还没在真机上测过,先不打。
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.repository == 'selena-run/selena'
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: mac-arm64, os: macos-15 }
+          - { name: linux-x64, os: ubuntu-22.04 }
+          - { name: linux-arm64, os: ubuntu-22.04-arm }
+    defaults:
+      run:
+        shell: bash
+    env:
+      # package.sh 默认走国内镜像,runner 上直连更快。
+      ELECTRON_MIRROR: https://github.com/electron/electron/releases/download/
+    steps:
+      - uses: actions/checkout@v4
+      - name: tag 和 package.json 的版本号要一致
+        if: github.ref_type == 'tag'
+        run: test "v$(node -p "require('./package.json').version")" = "$GITHUB_REF_NAME"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: node node_modules/electron/install.js
+      - run: bash scripts/package.sh --installer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-${{ matrix.name }}
+          path: dist/release/*
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: build
+    if: github.repository == 'selena-run/selena' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          path: release
+          merge-multiple: true
+      - name: 必须有的安装包都在,并算校验和
+        working-directory: release
+        run: |
+          for f in Selena-mac-arm64.dmg Selena-linux-{x64,arm64}.{AppImage,deb}; do
+            test -s "$f" || { echo "缺 $f"; exit 1; }
+          done
+          sha256sum Selena-* | tee SHA256SUMS.txt
+      # 先建草稿、传完再公开:这样 releases/latest 不会指到一个文件还没传全的版本。
+      # 说明写在 tag 的附注里(git tag -a -F),没写就用 GitHub 自动生成的。
+      - name: 发布
+        run: |
+          body=$(gh api "repos/$GH_REPO/git/ref/tags/$GITHUB_REF_NAME" --jq 'select(.object.type=="tag").object.sha' \
+            | xargs -r -I{} gh api "repos/$GH_REPO/git/tags/{}" --jq .message)
+          if [ -n "$body" ]; then
+            printf '%s\n' "$body" > notes.md
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --notes-file notes.md
+          else
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          fi
+          gh release upload "$GITHUB_REF_NAME" release/*
+          gh release edit "$GITHUB_REF_NAME" --draft=false --latest

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
 // md 预览里点一个**相对链接**到底发生了什么 —— 2026-08-18 用户报「md 文档中的链接点击
-// 没有反应」(CHAT-UX-BACKLOG.md 里的 `[比稿](design-mockups/butler-tasks.html)`)。
+// 没有反应」(某份 md 里的 `[比稿](design-mockups/butler-tasks.html)`)。
 //
 // 为什么纯函数测试(md-links.test.ts)不够:那个 bug **不在解析上**,在接线上 ——
 // `<a>` 的 `.href` 早就被 DOM 拿**页面自己的 base URL** 解析过了,而委托当时只看它:
@@ -234,7 +234,7 @@ describe('md 预览里编辑模式下的链接', () => {
 
 // —— A 组 · 页内锚点 ——
 //
-// 2026-08-31 用户报「预览文档中的链接为什么点击不跳转」(SKIN-DESIGN.md 顶部「先读这一节」
+// 2026-08-31 用户报「预览文档中的链接为什么点击不跳转」(某份 md 顶部「先读这一节」
 // 里那两条 `[§11 阶段 0](#…)`)。**两处各缺一半**,单修一处都还是不动:
 //   · 解析层:marked v5 起不再给标题生成 id ⇒ 锚点压根没有落点(修在 shared/markdown.ts,
 //     规则钉在 shared/markdown.test.ts);

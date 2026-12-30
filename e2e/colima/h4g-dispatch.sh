@@ -72,18 +72,10 @@ echo "  ✓ 令牌就位(.token mode 600)"
 ssh "${SSH_BASE[@]}" "$SSH_HOST" 'pkill -f "selena-harness-node\.cjs" 2>/dev/null; rm -f "$HOME"/selena-node/work/probe-h4g.txt' 2>/dev/null || true
 
 # ── 起长驻 ssh 子进程:隧道 + 前台 node ───────────────────────────────────────────
-# 远端命令 = colima-node.ts buildRemoteNodeCommand():令牌读 .token、条件注入 Claude 凭据、绑 127.0.0.1、exec 顶替 shell
-#
-# ⚠️ 凭据那一句是**条件**的,方向不能反(B4):`.credentials.json` 在就一个字节都不注入 env
-#    (`claude auth login` 的成果,CLI 自己读文件),只有它不在、而老的 `.oauth-token` 在时才注入。
-#    无条件注入的下场是哪天那把过期的 oat 盖掉刚登好的 credentials.json —— 症状是「auth status 说
-#    loggedIn,一说话就 Not logged in」,两个都对着的诊断,谁也想不到去怀疑 env。
-# ⚠️ 用 `export` 一行行摆、不用「赋值前缀 + exec」:shell 在参数展开**之前**就解析完赋值前缀,
-#    `${OAT:+FOO="$OAT"} exec node …` 展开出来的东西会被当成命令名,不是赋值。
+# 远端命令 = colima-node.ts buildRemoteNodeCommand():令牌读 .token、绑 127.0.0.1、exec 顶替 shell
 REMOTE_CMD='cd "$HOME"/'"$VM_DIR"' || exit 1'
 REMOTE_CMD="$REMOTE_CMD"'; export PATH="$HOME"/node/bin:"$PATH"'
 REMOTE_CMD="$REMOTE_CMD"'; export SELENA_NODE_TOKEN="$(cat .token)"'
-REMOTE_CMD="$REMOTE_CMD"'; if [ ! -s "$HOME"/.claude/.credentials.json ] && [ -s "$HOME"/.claude/.oauth-token ]; then export CLAUDE_CODE_OAUTH_TOKEN="$(cat "$HOME"/.claude/.oauth-token)"; fi'
 REMOTE_CMD="$REMOTE_CMD"'; export SELENA_NODE_HOST=127.0.0.1'
 REMOTE_CMD="$REMOTE_CMD"'; export SELENA_NODE_PORT='"$VM_PORT"
 REMOTE_CMD="$REMOTE_CMD"'; export SELENA_NODE_CWD_ROOT="$HOME"/'"$VM_DIR"'/work'

@@ -55,7 +55,6 @@ export const PROBES = {
   'seeds-time-check.mjs': { group: 'suite', weight: 0, why: '纯函数自检,不起应用' },
   'cleanup-check.mjs': { group: 'suite', weight: 0, why: '纯函数自检,不起应用' },
   'smoke.mjs': { group: 'suite', weight: 0, why: '只查产物存在性,不起应用' },
-  'sw-probe-selfcheck.mjs': { group: 'suite', why: '自带一个 show:false 的最小 main + 本机 http 服务' },
 
   // ── 主界面 / 交互 ─────────────────────────────────────────────────────────
   'align-probe.mjs': { group: 'suite' },
@@ -354,23 +353,7 @@ export const PROBES = {
   'mermaid-viewer-probe.mjs': { group: 'suite' },
   'preview-pin-flicker-probe.mjs': { group: 'suite' },
 
-  // ── 手机端(各自起一个本机 https 服务;端口由 run-all 自动互斥)────────────
-  'phone-brief-pin-probe.mjs': { group: 'suite' },
-  'phone-file-probe.mjs': { group: 'suite' },
-  'phone-image-probe.mjs': { group: 'suite' },
-  'phone-image-send-probe.mjs': { group: 'suite' },
-  'phone-list-scroll-probe.mjs': { group: 'suite' },
-  'phone-markdown-probe.mjs': { group: 'suite' },
-  // 第一次要现下现画那 790kB(冷启动里刻意没有它),比别的 phone-* 慢一截。
-  'phone-mermaid-probe.mjs': { group: 'suite', timeout: 420 },
-  'phone-newproj-probe.mjs': { group: 'suite' },
-  'phone-opts-probe.mjs': { group: 'suite' },
-  'phone-swipe-close-probe.mjs': { group: 'suite' },
-  'phone-task-detail-probe.mjs': { group: 'suite' },
-  'phone-tasks-fold-probe.mjs': { group: 'suite' },
-  'phone-tasks-source-probe.mjs': { group: 'suite' },
-  'phone-todos-probe.mjs': { group: 'suite' },
-  'phone-usage-probe.mjs': { group: 'suite' },
+  // ── 手机远程(起一个本机 https 服务,探针自己当客户端)────────────────────
   'remote-probe.mjs': { group: 'suite' },
 
   // ── skin ─────────────────────────────────────────────────────────────────────

@@ -1,12 +1,13 @@
 {
   "name": "selena",
-  "version": "0.0.0",
+  "version": "0.0.1",
   "private": true,
   "engines": {
     "node": ">=22.22.2"
   },
-  "description": "桌面上的开发 + 工作管家:和 AI 一起写代码的本地开发环境 + 助理(Electron + React + TypeScript + Vite)",
+  "description": "AI 桌面工作台(Electron + React + TypeScript + Vite)",
   "author": "The Selena Authors",
+  "homepage": "https://selena.run",
   "license": "Apache-2.0",
   "main": "./out/main/index.js",
   "scripts": {
@@ -60,7 +61,6 @@
     "e2e:list": "node e2e/run-all.mjs --list",
     "e2e:fg": "node e2e/run-all.mjs --foreground",
     "e2e:remote": "node e2e/remote-probe.mjs",
-    "e2e:phonefold": "node e2e/build-if-stale.mjs && node e2e/phone-tasks-fold-probe.mjs",
     "e2e:stashdrop": "node e2e/build-if-stale.mjs && node e2e/stashdrop-probe.mjs",
     "e2e:gitpanel": "node e2e/build-if-stale.mjs && node e2e/git-panel-probe.mjs",
     "e2e:magit": "node e2e/build-if-stale.mjs && node e2e/magit-probe.mjs",
@@ -69,9 +69,6 @@
     "e2e:planreopen": "node e2e/build-if-stale.mjs && node e2e/plan-reopen-probe.mjs",
     "e2e:qedit": "node e2e/build-if-stale.mjs && node e2e/qedit-probe.mjs",
     "e2e:gesture": "node e2e/build-if-stale.mjs && node e2e/gesture-zoom-probe.mjs",
-    "e2e:swprobe": "npm run build:mobile && node e2e/sw-probe-selfcheck.mjs",
-    "build:mobile": "node scripts/vite-build.mjs mobile",
-    "typecheck:mobile": "tsc --noEmit -p tsconfig.mobile.json --composite false",
     "e2e:cleancheck": "node e2e/cleanup-check.mjs",
     "archify:build": "node scripts/archify-build.mjs"
   },

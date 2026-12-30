@@ -6,7 +6,7 @@
 //  ③ 页签的两个判据不能同时为假 —— 那种格式点开会是**一屏什么都没有的空壳**。
 
 import { describe, it, expect } from 'vitest'
-import { fileKind, hasPreview, hasSource, needsPreviewTicket, type FileKind } from './file-kind'
+import { fileKind, hasSource, needsPreviewTicket, type FileKind } from './file-kind'
 
 describe('fileKind', () => {
   it('按后缀分档,大小写都认', () => {
@@ -67,12 +67,8 @@ describe('三张表', () => {
     expect(needsPreviewTicket('text')).toBe(false)
   })
 
-  // ★③ 两个都为假 = 点开一屏空壳。
-  it('每一档至少有一种看法', () => {
-    for (const k of ALL) expect(hasPreview(k) || hasSource(k), k).toBe(true)
-  })
-
-  it('两种看法都有的才配页签', () => {
-    expect(ALL.filter((k) => hasPreview(k) && hasSource(k))).toEqual(['markdown', 'html', 'svg'])
+  // ★③ 有源码可看的只有这四档;其余的点开是图 / 播放器,没有文本那一面。
+  it('有源码可看的恰好是这四种', () => {
+    expect(ALL.filter(hasSource)).toEqual(['text', 'markdown', 'html', 'svg'])
   })
 })

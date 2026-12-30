@@ -24,9 +24,9 @@ import { fileURLToPath } from 'node:url'
  */
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url))
-// 只扫桌面 main/renderer/preload/shared 与手机端源码——不进 e2e/scripts/architecture 这些
+// 只扫桌面 main/renderer/preload/shared——不进 e2e/scripts/architecture 这些
 // 非产品代码,也不进 icons/material(供应的图标包,不是手写代码)。
-const SCAN_DIRS = ['src/main', 'src/renderer/src', 'src/shared', 'src/preload', 'src/mobile/src']
+const SCAN_DIRS = ['src/main', 'src/renderer/src', 'src/shared', 'src/preload']
 
 function walk(dir: string, out: string[]): void {
   for (const name of readdirSync(dir)) {

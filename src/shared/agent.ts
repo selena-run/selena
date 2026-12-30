@@ -262,7 +262,7 @@ export interface AccountUsage {
   subscriptionType: string | null
   windows: UsageWindow[]
   /**
-   * 主进程**自己直接**问 `/api/oauth/usage` 拿到的那一刻(ms epoch)。有这一格 = 权威快照;
+   * Claude Code 查到并记进 `.claude.json` 的那一刻(ms epoch,见 main/reset-vouchers.ts)。有这一格 = 权威快照;
    * 没有 = 某段会话的 get_usage 答的(可能是它内存里几小时前的响应头,见 shared/usage.ts
    * `compareUsageRecency` 的第 0 级)。
    */
@@ -725,7 +725,7 @@ export interface AgentRunResult {
   runId: string
   /** The resumable session id, or null if the run failed before `init`. */
   sessionId: string | null
-  /** True only when the SDK result subtype is `success` (M1-BACKLOG B4). */
+  /** True only when the SDK result subtype is `success`. */
   ok: boolean
   summary: string
 }

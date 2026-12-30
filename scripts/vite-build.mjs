@@ -4,7 +4,6 @@
 //
 //  跑法(只给 package.json 用):
 //    node scripts/vite-build.mjs electron   → electron-vite build(main + preload + renderer)
-//    node scripts/vite-build.mjs mobile     → vite build -c vite.mobile.config.ts
 //    node scripts/vite-build.mjs ios        → vite build -c vite.ios.config.ts
 //    node scripts/vite-build.mjs vendor     → vite build -c vite.vendor.config.ts(别直接用,见下)
 //
@@ -81,13 +80,13 @@ const CEIL_MB = 4096
 // /usr/bin/time,而 process.resourceUsage() 只覆盖当前进程,吃内存的在孙子进程里)。
 // 下表是**各档堆上限下 build 的真实存活** + 单进程峰值 VmHWM:
 //
-//   堆上限   electron        vendor                      mobile          ios
-//   1024     ✅ 1137MB       ❌                          ❌              ❌
-//   1536     —               ❌                          ✅ 1788MB       ✅ 1786MB
-//   1792     —               ❌                          ✅ 1922MB       ✅ 1875MB
-//   2048     —               ✅ 2352 / 2335MB(两趟)    —               —
-//   2304     —               ✅ 2499 / 2513MB(两趟)    —               —
-//   2560     ✅ 1210MB       ✅ 2565MB                   ✅ 1964MB       ✅ 1940MB
+//   堆上限   electron        vendor                      ios
+//   1024     ✅ 1137MB       ❌                          ❌
+//   1536     —               ❌                          ✅ 1786MB
+//   1792     —               ❌                          ✅ 1875MB
+//   2048     —               ✅ 2352 / 2335MB(两趟)    —
+//   2304     —               ✅ 2499 / 2513MB(两趟)    —
+//   2560     ✅ 1210MB       ✅ 2565MB                   ✅ 1940MB
 //
 // 结论:担子整个从 renderer 挪到了 vendor 身上。继续用一个 2560 的全局下限,代价是
 // **每一趟增量构建都要交 vendor 的门票** —— 闸要求 `avail × 0.6 ≥ FLOOR`,也就是
@@ -96,15 +95,14 @@ const CEIL_MB = 4096
 // 1137MB 的 electron)。vendor 自己有指纹闸(scripts/vendor-renderer.mjs),日常根本不跑。
 //
 // ⚠️ 下面每个 floorMb 都是"实测过的那一档**再留一点余量**",不是精确的二分边界:
-//    mobile/ios 的真实边界在 1024(炸)↔1536(过)之间,electron 的在 1024 以下,
+//    ios 的真实边界在 1024(炸)↔1536(过)之间,electron 的在 1024 以下,
 //    都没有继续往下二分。要动这些数,**先用 _peak-rss.mjs 量**,别照着感觉调 ——
 //    调小的代价是 SIGABRT(有话说,还能看懂),调大的代价是 SIGKILL(一声不吭)。
 export const TARGETS = {
   // 主 chunk 拆完之后这一趟已经很轻了:1024 就能跑完,峰值才 1137MB。1536 是留给
   // "renderer 又长回去"的余量 —— 真长回去了会在这儿 SIGABRT,比静默慢下去好。
   electron: { bin: 'electron-vite/bin/electron-vite.js', args: ['build'], floorMb: 1536 },
-  mobile: { bin: 'vite/bin/vite.js', args: ['build', '-c', 'vite.mobile.config.ts'], floorMb: 2048 },
-  // 原生 app 包里那张「内容层」网页(md / mermaid / diff)。产物进仓,见 vite.ios.config.ts。
+  // 原生 app 包里那张「内容层」网页(md / mermaid / diff)。产物不进仓,见 vite.ios.config.ts。
   ios: { bin: 'vite/bin/vite.js', args: ['build', '-c', 'vite.ios.config.ts'], floorMb: 2048 },
   // renderer 的第三方预构建(mermaid 一家 + monaco 一家)。**不要直接跑这一条** ——
   // 它没有判据,每次都全打(实测 28s)。要判据走 `node scripts/vendor-renderer.mjs`。

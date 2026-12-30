@@ -1200,7 +1200,7 @@ export function acceptProposal(id: unknown): OkResult {
  * Goes through `addTask` (NOT `importTasks`): a task the butler types out is not an
  * external sync, so it wants neither the `imp:butler:<externalId>` id shape nor import's
  * overwrite-on-reimport semantics — and `TaskImport` has no `recurrence` field, which
- * "每周一交周报" needs (BUTLER-BACKLOG G1, option b). Returns the task so the tool can
+ * "每周一交周报" needs. Returns the task so the tool can
  * quote its id/time back to the user.
  */
 export function addButlerTask(input: unknown): { ok: boolean; task?: OrgTask } {

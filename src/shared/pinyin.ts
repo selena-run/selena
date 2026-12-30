@@ -32,8 +32,7 @@
 //
 // 所以 'start' 是唯一可用的一档。
 //
-// ⚠️ 这个模块**不要**被 `src/mobile` 引用:pinyin-pro 带词典近 1MB,手机端 bundle 不该背它。
-//    当前 mobile 只引 17 个 shared 模块,不含本模块的任何一个消费方 —— 保持现状即可。
+// ⚠️ 这个模块**不要**被 `ios/web` 引用:pinyin-pro 带词典近 1MB,手机内容层不该背它。
 
 import { match } from 'pinyin-pro'
 

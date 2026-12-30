@@ -766,7 +766,7 @@ export const PROMPT_SUGGESTION_MAX = 300
 
 /**
  * Translate one `SDKMessage` into zero or more friendly wire events.
- * (M1-BACKLOG B4: a `result` is only `ok` when its subtype is `success`.)
+ * (A `result` is only `ok` when its subtype is `success`.)
  */
 export function translateSdkMessage(message: SDKMessage, ctx: TranslateCtx): AgentEvent[] {
   const { runId, toolLabels } = ctx

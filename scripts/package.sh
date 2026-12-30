@@ -4,6 +4,9 @@
 #   ./scripts/package.sh                 # 构建 + 打包 → dist/mac*/Selena.app
 #   ./scripts/package.sh --install       # 顺便装进 /Applications(会覆盖旧的)
 #   ./scripts/package.sh --dmg           # 额外出一个 .dmg(想拷到另一台机器时用)
+#   ./scripts/package.sh --installer     # 出对外的安装包,收进 dist/release/(文件名固定,官网链接靠它):
+#                                        # mac 是 dmg,Linux 是 AppImage + deb,Windows 是 NSIS 的 exe。
+#                                        # 只能配公共发行配置;mac 上固定 ad-hoc 签,见签名那段
 #   ./scripts/package.sh --no-build      # 跳过 typecheck+vite 构建(out/ 已是最新)
 #   ./scripts/package.sh --arch=x64      # 交叉打 Intel 版(默认跟随本机架构)
 #   ./scripts/package.sh --profile=<文件> # 按发行配置打:带哪些插件、默认插件源是哪几个(格式见
@@ -29,6 +32,7 @@ ROOT="$PWD"
 
 DO_BUILD=1
 DO_INSTALL=0
+INSTALLER=0
 TARGET=dir
 ARCH=""
 PROFILE=""
@@ -40,12 +44,13 @@ for arg in "$@"; do
   case "$arg" in
     --install) DO_INSTALL=1 ;;
     --dmg) TARGET=dmg ;;
+    --installer) INSTALLER=1; TARGET=dmg ;;
     --no-build) DO_BUILD=0 ;;
     --arch=*) ARCH="${arg#--arch=}" ;;
     --profile=*) PROFILE="${arg#--profile=}" ;;
     --public) PUBLIC=1 ;;
     --no-profile) NO_PROFILE=1 ;;
-    -h|--help) sed -n '2,27p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "未知参数:$arg(用 --help 看用法)" >&2; exit 2 ;;
   esac
 done
@@ -67,6 +72,13 @@ echo "==> 平台 $PLATFORM / 架构 $ARCH / 目标 $TARGET"
 
 if [ $(( NO_PROFILE + PUBLIC + (${#PROFILE} > 0) )) -gt 1 ]; then
   echo "--profile、--public、--no-profile 只能给一个" >&2; exit 2
+fi
+# 对外的安装包只能是公共那份:别的配置可能带着不该公开的插件或插件源。
+if [ "$INSTALLER" = 1 ]; then
+  if [ "$NO_PROFILE" = 1 ] || [ -n "$PROFILE" ] || [ "$DO_INSTALL" = 1 ]; then
+    echo "--installer 不能和 --profile、--no-profile、--install 一起用" >&2; exit 2
+  fi
+  PUBLIC=1
 fi
 if [ -z "$PROFILE" ] && [ "$NO_PROFILE" = 0 ]; then
   if [ "$PUBLIC" = 0 ] && [ -f private/profiles/default.json ]; then
@@ -124,6 +136,9 @@ else
   node scripts/stage-distribution.mjs
 fi
 
+echo "==> 收依赖的许可原文"
+node scripts/gen-third-party-licenses.mjs
+
 # 自己的打包前检查(可选):想在这儿多核点什么就放一个 private/prepackage.sh。
 if [ -f private/prepackage.sh ]; then
   bash private/prepackage.sh
@@ -154,6 +169,24 @@ if [ "$PLATFORM" = Darwin ]; then
 fi
 
 echo "==> electron-builder 打包"
+# --publish never:builder 在 CI 上见到 tag 会自己去传 Release,那一步归工作流管。
+if [ "$INSTALLER" = 1 ] && [ "$PLATFORM" != Darwin ]; then
+  rm -rf dist/release
+  rm -f dist/*.AppImage dist/*.deb dist/*.exe
+  mkdir -p dist/release
+  case "$PLATFORM" in
+    Linux)
+      npx electron-builder --linux AppImage deb --"$ARCH" --publish never
+      mv dist/*.AppImage "dist/release/Selena-linux-$ARCH.AppImage"
+      mv dist/*.deb "dist/release/Selena-linux-$ARCH.deb" ;;
+    *)
+      npx electron-builder --win nsis --"$ARCH" --publish never
+      mv dist/*.exe "dist/release/Selena-windows-$ARCH.exe" ;;
+  esac
+  echo "==> 安装包:"
+  ls -lh dist/release
+  exit 0
+fi
 case "$PLATFORM" in
   # $EB_DIST_ARG 故意不加引号:空串时要展开成「没有参数」;值里没有空格。
   # mac 上这一趟**永远只出目录**,dmg 放到签名之后用 hdiutil 封(见下面「封 dmg」)。2026-12-22 撞到:
@@ -173,8 +206,9 @@ APP="$(find dist -maxdepth 2 -name 'Selena.app' -print -quit)"
 # electronDist 那条路会把 npm 包自带的默认页一起拷进来(解 zip 那条路不会),必须在签名之前删。
 rm -f "$APP/Contents/Resources/default_app.asar"
 
-# ad-hoc 签名。--deep 会把内嵌的 Electron Framework、Helper 以及 SDK 自带的
-# claude 二进制一起签掉(245MB,慢几秒是正常的)。
+# 签名。--deep 会签内嵌的 Electron Framework 和 Helper;SDK 自带的 claude 在 Resources/ 下,只被当成资源
+# 记哈希,不会重签(2026-12-30 比过:和 npm 包里那份逐字节相同,Anthropic 的签名还在)。对外分发要求它
+# 原样不动,别加会逐个重签 Resources/ 里可执行文件的写法。
 echo "==> ad-hoc 签名 $APP"
 # 用本机固定的自签名证书,不再 ad-hoc(`--sign -`)。
 # ad-hoc 的"指定要求"就是 CDHash,每次重打包都变 → macOS 当成另一个 app →
@@ -199,11 +233,18 @@ echo "==> ad-hoc 签名 $APP"
 # 那张 Apple Development 证书评不过(登录钥匙串搜索路径里没有系统根钥匙串),于是加了 -v 就
 # 一张都找不到、静默退回自签、小组件悄悄不见了。不带 -v 列的是"有私钥的",这才是我们要的;
 # 签完之后有 TeamIdentifier 那道断言兜底,不靠这一步筛。
-APPLE_ID_LINE=$(security find-identity -p codesigning 2>/dev/null \
+#
+# 对外的安装包(--installer)不看钥匙串,固定 ad-hoc:开发证书里写着本人的名字和邮箱,会跟着包公开出去,
+# 而且它和自签证书一样过不了别人机器上的 Gatekeeper。以后有了 Developer ID,用 SELENA_SIGN_ID 指定。
+APPLE_ID_LINE=""
+[ "$INSTALLER" = 1 ] || APPLE_ID_LINE=$(security find-identity -p codesigning 2>/dev/null \
   | grep -m1 -E "Apple Development|Developer ID Application|Mac Developer" || true)
 WIDGET_APPEX="$ROOT/.selena-out/SelenaWidget.appex"
 WANT_WIDGET=0
-if [ -n "$APPLE_ID_LINE" ]; then
+if [ "$INSTALLER" = 1 ]; then
+  SIGN_ID="${SELENA_SIGN_ID:--}"
+  echo "==> 对外安装包,签名身份:$SIGN_ID(- 是 ad-hoc),不带小组件"
+elif [ -n "$APPLE_ID_LINE" ]; then
   SIGN_ID=$(echo "$APPLE_ID_LINE" | awk '{print $2}')   # 用指纹,免得名字里的括号/空格被 shell 搅了
   SIGN_DESC=$(echo "$APPLE_ID_LINE" | sed 's/^[^"]*"//;s/"$//')
   WANT_WIDGET=1
@@ -315,6 +356,11 @@ if [ "$TARGET" = dmg ]; then
     echo "✗ dmg 里的 app 签名校验不过" >&2; exit 1
   fi
   echo "==> dmg:$DMG($(du -h "$DMG" | cut -f1))"
+  if [ "$INSTALLER" = 1 ]; then
+    rm -rf dist/release && mkdir -p dist/release
+    mv "$DMG" "dist/release/Selena-mac-$ARCH.dmg"
+    echo "==> 安装包:dist/release/Selena-mac-$ARCH.dmg"
+  fi
 fi
 
 if [ "$DO_INSTALL" = 1 ]; then

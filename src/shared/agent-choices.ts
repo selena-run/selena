@@ -352,21 +352,19 @@ export const DEFAULT_EFFORT_CHOICE: EffortChoice = 'high'
 /**
  * 权限模式的四档 —— 对应 Claude Code 的 Modes 菜单。
  *
- * `name`/`desc` 是技术说法,`label`/`labelDesc` 是 Selena 的第一人称口吻。`label`
- * 是三块屏共同的标签(iOS 那份由 scripts/gen-swift-proto.mjs 按这个键名生成);`labelDesc`
- * 只有手机端 PWA 在用,桌面说明行用 `desc`。⚠️ 图标不在这儿:那是渲染层的东西(见文件头)。
+ * `name`/`desc` 是技术说法,`label` 是 Selena 的第一人称口吻,
+ * 桌面和手机共同的标签(iOS 那份由 scripts/gen-swift-proto.mjs 按这个键名生成)。⚠️ 图标不在这儿:那是渲染层的东西(见文件头)。
  */
 export const MODE_CHOICES: Array<{
   id: AgentMode
   name: string
   desc: string
   label: string
-  labelDesc: string
 }> = [
-  { id: 'manual', name: 'Manual', desc: '每次修改前都会先征求你同意', label: '谨慎', labelDesc: '每一步动手前,我都先问过你' },
-  { id: 'edit', name: 'Edit automatically', desc: '自动修改文件,不逐一询问', label: '放手做', labelDesc: '我直接帮你改,不逐一打断你' },
-  { id: 'plan', name: 'Plan', desc: '先探索并给出方案,再动手', label: '先给方案', labelDesc: '我先想清楚怎么做,给你方案再动手' },
-  { id: 'auto', name: 'Auto', desc: '安全操作自动放行,有风险的暂停询问', label: '智能', labelDesc: '没风险的我直接做,有风险的先停下问你' }
+  { id: 'manual', name: 'Manual', desc: '每次修改前都会先征求你同意', label: '谨慎' },
+  { id: 'edit', name: 'Edit automatically', desc: '自动修改文件,不逐一询问', label: '放手做' },
+  { id: 'plan', name: 'Plan', desc: '先探索并给出方案,再动手', label: '先给方案' },
+  { id: 'auto', name: 'Auto', desc: '安全操作自动放行,有风险的暂停询问', label: '智能' }
 ]
 
 export const DEFAULT_MODE: AgentMode = 'edit'

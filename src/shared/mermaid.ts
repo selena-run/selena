@@ -1,10 +1,10 @@
 // ```mermaid 源码 → SVG。**两端共用的那一半**(电脑端 renderer/mermaid-blocks.ts、
-// 手机端 mobile/src/mermaid.ts 都调它)。
+// 手机端 ios/web/mermaid.ts 都调它)。
 //
 // 为什么这个文件在 shared 而 DOM 后处理不在:两端「怎么把图塞回那段 HTML 里」是**不一样**的
 //  · 电脑端:`pre > code.language-mermaid` 整个换成一个 `.md-mermaid`(聊天那条路更是走
 //    react-markdown 的组件,压根没有 `pre` 可换);
-//  · 手机端:每个 `pre` 外面已经被 md.ts 包了一层 `.codeblock` + 一颗复制键,要换的是里层。
+//  · 手机端:每个 `pre` 在 WKWebView 那张离线网页里,换法见 ios/web/mermaid.ts。
 // 而「怎么画出这张 SVG」两端必须逐字一样 —— 同一条回话在两块屏上不能是两张图。所以切在这儿:
 // 上面这一半共用,下面那一半各写各的。
 //
@@ -14,7 +14,7 @@
 //
 // 为什么是 dynamic import:mermaid 打包后 min 约 2.8 MB(核心那一块就 1.1 MB),按图种还会
 // 各自再拉一个 chunk。绝大多数会话里一张图都没有,不能让所有人替它买单 —— 手机端尤其,
-// 那道冷启动闸只有 164kB(mobile/src/boundary.test.ts)。
+// 那边有冷启动闸(scripts/ios-content-size.test.mjs)。
 
 /** 一次渲染的结果:成了给 svg,没成给 err(语法错在边写边看时是常态,不是异常)。 */
 export type MermaidResult = { svg: string; err?: undefined } | { svg?: undefined; err: string }
@@ -120,7 +120,7 @@ function buildConf(
     // 本身,不会因为里头有一段**折不开**的英文/标识符(没有空格,`fail-open:body_too_large`
     // 这种)溢出去就跟着变宽——于是节点框按 200px 定案,而真实文字比 200px 宽的那一截照样
     // 画出来,视觉上就是文字探出框外。
-    // 2026-09-15 实测复现(falcon-5 的 docs/rate-limit-design.md §1,倒影皮暗色皮,
+    // 2026-09-15 实测复现(倒影皮暗色,
     // macOS 真机):`allow · fail-open:body_too_large` 这类无空格长标识符被切在框外;同一段
     // 源码在这台 Linux 沙盒里换个字体量出来又刚好卡在 200px 内侧,所以本地一直复现不了
     // ——这条 bug 本身**不挑字体**,是字体度量结果卡没卡过 200 这根线的运气问题。

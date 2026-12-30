@@ -13,11 +13,11 @@
 //     全权档下**仍然生效**(可在设置里关掉,但默认开)。它不提问、只拦几条注定后悔的命令。
 //
 // 判定顺序(短路):始终禁 → deny 名单 → 红线 → allow 名单 → 零副作用工具 → 档位。
-// (主对话的名单管线按同一次序实现,见 MODEL-CONFIG-BACKLOG §2/§5 —— deny 先于红线只影响
+// (主对话的名单管线按同一次序实现 —— deny 先于红线只影响
 //  拒绝理由的文案,allow 仍然放不开红线。)
 //
 // 档位是**工具粒度**判定,不是 server 粒度:'readonly' 只放行读工具,连 selena 自己和集成的
-// 写工具(建待办、建日程)都拒 —— 否则「只看不动」名不副实(BUTLER-BACKLOG G0)。
+// 写工具(建待办、建日程)都拒 —— 否则「只看不动」名不副实。
 
 import type { HookJSONOutput } from '@anthropic-ai/claude-agent-sdk'
 import type { ButlerPermissions } from '../shared/butler'
@@ -27,7 +27,7 @@ import { integrationButlerWrite, integrationToolClass } from './integrations/reg
 import { selenaToolMeta } from './butler-tools/meta'
 import { isRedlineBash, matchesAnyToolRule, matchesToolRule, parseMcpToolName } from './permission'
 
-// 名单匹配器住在 permission.ts(主对话的名单也用它,见 MODEL-CONFIG-BACKLOG §5 C1);
+// 名单匹配器住在 permission.ts(主对话的名单也用它);
 // 这里 re-export,好让秘书侧的调用方与既有测试继续从本模块拿。
 export { matchesToolRule }
 
@@ -62,7 +62,7 @@ function isReadOnlyMcpTool(name: string): boolean {
   const parsed = parseMcpToolName(name)
   if (!parsed) return false
   // 自有 server:名字是我们自己的,按工具自带的 class 判(butler-tools/meta/<域>.ts;没登记 = 写)。
-  //   档位是**工具粒度**:selena 一个 server 里读写混住,按 server 放行「只看不动」就名存实亡(BUTLER-BACKLOG G0)。
+  //   档位是**工具粒度**:selena 一个 server 里读写混住,按 server 放行「只看不动」就名存实亡。
   if (parsed.server === 'selena') return selenaToolMeta(parsed.tool)?.class === 'read'
   // 整个服务被标为「只读档」→ 里面的工具都不写(信任 MCP 表的分级)。
   if (getMcpServerMeta(parsed.server, parsed.tool)?.trustTier === 'readonly') return true

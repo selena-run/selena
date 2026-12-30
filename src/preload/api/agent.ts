@@ -2,7 +2,7 @@
 
 import { ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { AgentEvent, AgentQuestion, PermissionRequest, SessionListing, SudoAskpassRequest, TranscriptLoad } from '../../shared/agent'
-import type { HostExecTabInfo, HostSyncInfo, LiveLevels, LiveSession, NewTabStub } from '../../shared/api/agent'
+import type { HostExecTabInfo, HostSyncInfo, LiveLevels, LiveSession, NewTabStub, TabPast } from '../../shared/api/agent'
 import type { SelenaApi } from '../../shared/api'
 import type { TabOptionsPatch } from '../../shared/remote'
 import { coerceTabOptionsPatch } from '../../shared/remote'
@@ -21,15 +21,23 @@ export function coercePromptResolved(value: unknown): { requestId: string; by: s
   return { requestId: o['requestId'], by: o['by'], ...(typeof o['behavior'] === 'string' ? { behavior: o['behavior'] } : {}) }
 }
 
+function coerceTabPast(value: unknown): TabPast | null {
+  const o = (value ?? {}) as Record<string, unknown>
+  return typeof o['sessionId'] === 'string' && o['sessionId'] && Number.isInteger(o['items'])
+    ? { sessionId: o['sessionId'], items: o['items'] as number }
+    : null
+}
+
 /** 同上,手机新开的对话存根(`agent:tab-created` 广播 + `adoptTabs` 认领两条路同一份)。
  *  `createdAt` 缺席(老版本主进程)时不补——让渲染层自己的 `emptyTab` 默认值兜底。
- *  `sessionId` / `title` 只有没窗口那条路会带(那段对话在没人看着时跑过),空串当没有。 */
+ *  `sessionId` / `title`:没窗口时跑过的那段、从历史里接回来的那段会带,空串当没有。 */
 export function coerceTabCreatedStub(
   value: unknown
 ): NewTabStub | null {
   if (!value || typeof value !== 'object') return null
   const o = value as Record<string, unknown>
   if (typeof o['id'] !== 'string' || typeof o['projectId'] !== 'string') return null
+  const past = coerceTabPast(o['past'])
   return {
     id: o['id'],
     projectId: o['projectId'],
@@ -37,6 +45,7 @@ export function coerceTabCreatedStub(
     ...(typeof o['sessionId'] === 'string' && o['sessionId'] ? { sessionId: o['sessionId'] } : {}),
     ...(typeof o['title'] === 'string' && o['title'] ? { title: o['title'] } : {}),
     ...(typeof o['model'] === 'string' && o['model'] ? { model: o['model'] } : {}),
+    ...(past ? { past } : {}),
     ...(o['activate'] === true ? { activate: true as const } : {})
   }
 }
@@ -304,7 +313,7 @@ export function createAgentApi(): SelenaApi['agent'] {
       return Array.isArray(raw) ? raw.map(coerceTabCreatedStub).filter((s) => s !== null) : []
     },
     /** 手机新开了一段对话(这个窗口开着的时候)。 */
-    onTabCreated: (fn: (stub: { id: string; projectId: string; createdAt?: string; sessionId?: string; title?: string }) => void) => {
+    onTabCreated: (fn: (stub: NewTabStub) => void) => {
       const listener = (_e: unknown, value: unknown): void => {
         const stub = coerceTabCreatedStub(value)
         if (stub) fn(stub)
@@ -410,8 +419,8 @@ export function createAgentApi(): SelenaApi['agent'] {
     /** Past sessions of the current project (for the history browser). `limit` 不给就是主进程的默认 30。 */
     sessions: (limit): Promise<SessionListing> => ipcRenderer.invoke(CH.agent.sessions, limit),
     /** 三态:有正文 / 那台机器上没这段记录(items:null)/ 读不到那台引擎(error)。 */
-    sessionTranscript: (sessionId): Promise<TranscriptLoad> =>
-      ipcRenderer.invoke(CH.agent.sessionTranscript, sessionId),
+    sessionTranscript: (sessionId, projectId): Promise<TranscriptLoad> =>
+      ipcRenderer.invoke(CH.agent.sessionTranscript, sessionId, projectId),
 
     /** Rename a past session (custom title; '' clears the override). */
     renameSession: (sessionId, title): Promise<{ ok: boolean; title: string | null }> =>

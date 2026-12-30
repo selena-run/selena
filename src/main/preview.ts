@@ -602,7 +602,7 @@ export class PreviewManager {
   /**
    * Explicit teardown. Closing the host window does NOT auto-destroy a
    * WebContentsView, and the view must be removed from the contentView too, else a
-   * dead view leaks on reuse (设计文档 §6 / M1-BACKLOG C9).
+   * dead view leaks on reuse (设计文档 §6).
    */
   destroy(): void {
     if (!this.view) return

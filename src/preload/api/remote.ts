@@ -12,8 +12,6 @@ export function createRemoteApi(): SelenaApi['remote'] {
     renameDevice: (id, label) => ipcRenderer.invoke(CH.remote.renameDevice, id, label),
     revoke: (id) => ipcRenderer.invoke(CH.remote.revoke, id),
     revokeAll: () => ipcRenderer.invoke(CH.remote.revokeAll),
-    revealCa: () => ipcRenderer.invoke(CH.remote.revealCa),
-    suggestAddress: () => ipcRenderer.invoke(CH.remote.suggestAddress),
-    pushTest: () => ipcRenderer.invoke(CH.remote.pushTest)
+    suggestAddress: () => ipcRenderer.invoke(CH.remote.suggestAddress)
   }
 }

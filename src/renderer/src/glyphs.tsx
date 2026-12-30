@@ -1,4 +1,4 @@
-// Inline SVG icon + brand components, extracted from App.tsx (ARCH-BACKLOG ① step 1).
+// Inline SVG icon + brand components, extracted from App.tsx.
 // Pure presentational — the only dependency is <Svg> from ui-shared; no App state, no
 // hooks. Named `glyphs` (not `icons`) to avoid colliding with the existing ./icons
 // (Material icon-theme) module.

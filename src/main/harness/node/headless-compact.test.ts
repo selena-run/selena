@@ -74,9 +74,9 @@ describe('节点侧的 auto-compact 窗口', () => {
     expect(envFor(300_000)?.[KEY]).toBe('300000')
   })
 
-  it('⚠️ 把 process.env 整份带上 —— 少了它,VM 里的 CLAUDE_CODE_OAUTH_TOKEN / PATH 会被 env 的**替换**语义吃掉', () => {
-    // 这条是整个改动里唯一能把一台引擎彻底弄哑的失效模式:SDK 的 env 不是叠加而是替换,而 VM 里
-    // 那个 token 和补出来的 PATH 都只存在于节点进程的 env(colima-node.ts 的 buildRemoteNodeCommand)。
+  it('⚠️ 把 process.env 整份带上 —— 少了它,VM 里的 HOME / PATH 会被 env 的**替换**语义吃掉', () => {
+    // 这条是整个改动里唯一能把一台引擎彻底弄哑的失效模式:SDK 的 env 不是叠加而是替换,而 CLI
+    // 找登录文件要的 HOME 和补出来的 PATH 都只存在于节点进程的 env(buildRemoteNodeCommand)。
     // 症状还会**只在用户把滑杆从 0 拖开之后**出现 —— 归因极难。判据用一个真实存在的键。
     const probe = 'SELENA_COMPACT_ENV_PROBE'
     process.env[probe] = 'kept'

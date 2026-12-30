@@ -167,7 +167,7 @@ function onEvent(e) {
       console.log(`← event notice [${e.level}]: ${e.text}`)
       return
     case 'auth-required':
-      console.error('← event auth-required —— VM 侧 OAuth token 未生效(CLAUDE_CODE_OAUTH_TOKEN?)')
+      console.error('← event auth-required —— VM 里没登 Claude,或登录过期了')
       return
     case 'result':
       S.sawResult = true

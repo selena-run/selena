@@ -8,7 +8,7 @@
     "src/plugin-api/**/*"
   ],
   // 渲染层专用的 shared 模块(碰 document / window),不当 node 项目的根文件 —— 它们由
-  // tsconfig.web / tsconfig.mobile 全量检查。⚠️ exclude 只是"不当根",main 哪天真 import 了
+  // tsconfig.web 全量检查。⚠️ exclude 只是"不当根",main 哪天真 import 了
   // 它们照样会被拉进编译、照样在纯 ESNext lib 下红 —— 这正是这道绊线的用法。
   // ⚠️ preview-bridge.**ts** 不在这张单子上,这是刻意的:主进程真的 import 它
   // (html-preview.ts 注那段脚本),而它本身只有常量和类型 —— 一个 DOM 符号都不许碰,

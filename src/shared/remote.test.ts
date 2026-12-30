@@ -5,7 +5,6 @@ import {
   coerceAddress,
   coerceDeviceLabel,
   coerceHostname,
-  coercePushSubscription,
   coerceRelayHost,
   coerceRemoteConfig,
   coerceTabOptionsPatch,
@@ -156,68 +155,6 @@ describe('uniqueDeviceLabel', () => {
     expect(out.length).toBeLessThanOrEqual(MAX_DEVICE_LABEL)
     expect(coerceDeviceLabel(out)).toBe(out)
     expect(out).not.toBe(long)
-  })
-})
-
-// ─────────────────────────────────────────────────────────────────────────────
-// coercePushSubscription(2026-08-10)
-// ─────────────────────────────────────────────────────────────────────────────
-//
-// 这一组守的失效**全程静默**,所以它比一般的入参校验更要紧:一条形状对、内容是垃圾的订阅
-// 落了盘之后,电脑每次推送都往一个不存在的端点发一遍,而**这台手机从此再也收不到任何通知**
-// —— 界面上不会有任何异常,人只会觉得"推送这功能根本没做好"。
-//
-// 长度那两条是判据里最不显然的:base64url 解出来必须正好是 65 字节(未压缩 EC 点)和
-// 16 字节(auth secret)。错了的话 `encryptPayload` 会抛,而那时已经在发推送的路径上。
-
-/** 一份合法的:65 字节的点、16 字节的 secret,都是 base64url。 */
-const P65 = 'AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE'
-const A16 = 'AgICAgICAgICAgICAgICAg'
-const OK = { endpoint: 'https://web.push.apple.com/QRSTUV', keys: { p256dh: P65, auth: A16 } }
-
-describe('coercePushSubscription', () => {
-  it('合法的那份原样过', () => {
-    expect(coercePushSubscription(OK)).toEqual(OK)
-  })
-
-  // ★ 浏览器的 `subscription.toJSON()` 还带 `expirationTime` 之类 —— 只取我们要的三样,
-  //   多的一律丢掉(落盘的东西越窄越好,而且以后 diff 起来不会被无关字段搅乱)。
-  it('多送的字段丢掉,不原样存进来', () => {
-    const got = coercePushSubscription({ ...OK, expirationTime: null, extra: { a: 1 }, keys: { ...OK.keys, junk: 'x' } })
-    expect(got).toEqual(OK)
-    expect(Object.keys(got!.keys)).toEqual(['p256dh', 'auth'])
-  })
-
-  it('endpoint 必须是 https —— 推送端点没有 http 的', () => {
-    expect(coercePushSubscription({ ...OK, endpoint: 'http://web.push.apple.com/x' })).toBeNull()
-    expect(coercePushSubscription({ ...OK, endpoint: 'ws://x/y' })).toBeNull()
-    expect(coercePushSubscription({ ...OK, endpoint: '' })).toBeNull()
-  })
-
-  it('endpoint 不许无界(它要落盘)', () => {
-    expect(coercePushSubscription({ ...OK, endpoint: 'https://a.com/' + 'x'.repeat(2048) })).toBeNull()
-  })
-
-  // ★★ 这两条是这一组的核心:长度错了不会当场坏,会在几天后表现成"推送不好使"。
-  it('p256dh 解出来不是 65 字节 ⇒ 拒', () => {
-    expect(coercePushSubscription({ ...OK, keys: { p256dh: A16, auth: A16 } })).toBeNull()
-    expect(coercePushSubscription({ ...OK, keys: { p256dh: P65 + 'AAAA', auth: A16 } })).toBeNull()
-  })
-
-  it('auth 解出来不是 16 字节 ⇒ 拒', () => {
-    expect(coercePushSubscription({ ...OK, keys: { p256dh: P65, auth: 'AgIC' } })).toBeNull()
-    expect(coercePushSubscription({ ...OK, keys: { p256dh: P65, auth: P65 } })).toBeNull()
-  })
-
-  it('不是 base64url 字符集 ⇒ 拒(带 + / = 的是标准 base64,不能直接当 base64url 用)', () => {
-    expect(coercePushSubscription({ ...OK, keys: { p256dh: P65.slice(0, -1) + '+', auth: A16 } })).toBeNull()
-    expect(coercePushSubscription({ ...OK, keys: { p256dh: P65, auth: A16.slice(0, -1) + '=' } })).toBeNull()
-  })
-
-  it('压根不是个对象 / 缺 keys ⇒ 拒,而不是抛', () => {
-    for (const bad of [null, undefined, 0, '', 'x', [], { endpoint: OK.endpoint }, { ...OK, keys: null }, { ...OK, keys: 'x' }]) {
-      expect(coercePushSubscription(bad)).toBeNull()
-    }
   })
 })
 

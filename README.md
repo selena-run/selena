@@ -24,7 +24,9 @@
 
 **AI 桌面工作台**。默认用 Claude Code,也可换成 Codex。对话、编辑器、Git、终端和预览在一个窗口里,另有助理管待办和提醒。
 
-<picture><source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/main-dark.webp"><img src=".github/screenshots/main-light.webp" alt="Selena 主界面:左边是对话,右边是代码编辑器,右上角弹出助理面板"></picture>
+![Selena 主界面:左边是对话,右边是文件树和代码](.github/screenshots/main.webp)
+
+<sub>截图用的是「倒影」皮肤的深色,装好后默认是 Selena 自己的皮肤。</sub>
 
 - **AI 对话**:底层是官方的 [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk)(Claude Code 作为库)。
   多标签对话,每个标签一个项目目录;工具调用、权限确认、diff 都摊开给你看,不替你藏。
@@ -45,7 +47,7 @@
 | **皮肤:倒影** | **皮肤:手账** |
 | ![倒影皮肤的浅色界面](.github/screenshots/skin-mirror.webp) | ![手账皮肤的浅色界面](.github/screenshots/skin-journal.webp) |
 
-首图是内置的默认皮肤;其余截图用的是「倒影」和「手账」,两套都是外观插件,在 设置 → 插件管理 里安装。更多介绍见官网的[功能一览](https://selena.run/features)。
+「倒影」和「手账」都是外观插件,在 设置 → 插件管理 里安装。更多介绍见官网的[功能一览](https://selena.run/features)。
 
 ## 平台
 

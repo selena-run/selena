@@ -70,7 +70,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y ./dist/release/Selena-linux-*.deb xvfb
+          sudo apt-get install -y ./dist/release/Selena-linux-*.deb xvfb fonts-noto-cjk
           xvfb-run -a node scripts/smoke-installer.mjs /opt/Selena/selena --shot smoke.png
       - uses: actions/upload-artifact@v4
         if: always()

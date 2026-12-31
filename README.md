@@ -1,6 +1,30 @@
-# Selena
+<p align="center">
+  <a href="https://selena.run"><img src=".github/banner.svg" width="880" alt="Selena"></a>
+</p>
+
+<p align="center">
+  <b>
+    <a href="https://selena.run">官网</a> |
+    <a href="https://selena.run/#download">下载</a> |
+    <a href="#截图">截图</a> |
+    <a href="https://selena.run/guide/">使用文档</a> |
+    <a href="PLUGINS.md">写插件</a> |
+    <a href="CONTRIBUTING.md">参与</a> |
+    <a href="https://selena.run/guide/faq">常见问题</a>
+  </b>
+</p>
+
+<p align="center">
+  <a href="https://github.com/selena-run/selena/releases/latest"><img src="https://img.shields.io/github/v/release/selena-run/selena" alt="最新版本"></a>
+  <a href="https://github.com/selena-run/selena/actions/workflows/ci.yml"><img src="https://github.com/selena-run/selena/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI 状态"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/selena-run/selena" alt="许可"></a>
+</p>
+
+---
 
 **AI 桌面工作台**。默认用 Claude Code,也可换成 Codex。对话、编辑器、Git、终端和预览在一个窗口里,另有助理管待办和提醒。
+
+<picture><source media="(prefers-color-scheme: dark)" srcset=".github/screenshots/main-dark.webp"><img src=".github/screenshots/main-light.webp" alt="Selena 主界面:左边是对话,右边是代码编辑器,右上角弹出助理面板"></picture>
 
 - **AI 对话**:底层是官方的 [Claude Agent SDK](https://www.npmjs.com/package/@anthropic-ai/claude-agent-sdk)(Claude Code 作为库)。
   多标签对话,每个标签一个项目目录;工具调用、权限确认、diff 都摊开给你看,不替你藏。
@@ -8,6 +32,20 @@
 - **助理**:待办和排期、到点主动提醒、长期记忆;她有自己的会话和一组受限的工具。
 - **插件**:助理的数据来源、设置页、会话工具、命令策略都能由插件提供 —— 见 [PLUGINS.md](PLUGINS.md)。
 - **皮肤**:几套风格差别很大的界面皮,在设置里换。
+
+## 截图
+
+| 权限确认 | 代码编辑器 |
+|:---:|:---:|
+| ![对话里弹出的权限卡,写着要改哪个文件、改哪几行](.github/screenshots/permission.webp) | ![代码编辑器与文件树](.github/screenshots/editor.webp) |
+| **Git 面板** | **项目内搜索** |
+| ![magit 风格的 Git 面板](.github/screenshots/git.webp) | ![在项目里搜索 coupon,按文件列出命中](.github/screenshots/helm-ag.webp) |
+| **助理** | **排期看板** |
+| ![助理面板:需要你关注、今天的事、待裁决](.github/screenshots/butler.webp) | ![排期看板:待排、周一到周五,每天的容量条](.github/screenshots/board.webp) |
+| **皮肤:倒影** | **皮肤:手账** |
+| ![倒影皮肤的浅色界面](.github/screenshots/skin-mirror.webp) | ![手账皮肤的浅色界面](.github/screenshots/skin-journal.webp) |
+
+首图是内置的默认皮肤;其余截图用的是「倒影」和「手账」,两套都是外观插件,在 设置 → 插件管理 里安装。更多介绍见官网的[功能一览](https://selena.run/features)。
 
 ## 平台
 

@@ -7,7 +7,7 @@
 // 手上有 busybox 1.7.2 的话,`KINDLE_BUSYBOX=<路径> npx vitest run …` 让脚本改用它跑(ash、grep、dd、date 这些都换成它的)。
 
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { chmodSync, closeSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { chmodSync, closeSync, constants, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -987,15 +987,15 @@ describe('link.sh(断线换成离线页;网卡计数是临时目录里的普通�
 
   it('断一下就回来(录到过 1 秒的):不换', async () => {
     const s = linked()
-    // 放慢到 0.4 秒一看,好在两次之间把线接回来
+    // 放慢到 0.6 秒一看,好在两次之间把线接回来:断 0.7 秒最多漏两次,漏满三次要 1.2 秒,留 0.5 秒给机器卡顿
     const p = join(s.dash, 'link.sh')
-    writeFileSync(p, readFileSync(p, 'utf8').replace('EVERY=0.2', 'EVERY=0.4'))
+    writeFileSync(p, readFileSync(p, 'utf8').replace('EVERY=0.2', 'EVERY=0.6'))
     s.run('link.sh', 'ensure', 'on')
     for (let i = 0; i < 3; i++) {
       s.plug(false)
-      await wait(600)
+      await wait(700)
       s.plug(true)
-      await wait(600)
+      await wait(900)
     }
     expect(s.eipsCalls()).toHaveLength(1)
     expect(s.st('away')).toBeNull()
@@ -1037,8 +1037,8 @@ describe('link.sh(断线换成离线页;网卡计数是临时目录里的普通�
   it('读不到计数(网卡没了)也算断', async () => {
     const s = linked()
     s.run('link.sh', 'ensure', 'on')
-    // 假 ping 可能正往里写,删到一半又多出一个文件:重试
-    rmSync(join(s.root, 'usb0'), { recursive: true, maxRetries: 5 })
+    // 改名而不是删:假 ping 可能正往里写,删到一半又多出一个文件就删不掉(rmSync 的重试不会重新列目录)
+    renameSync(join(s.root, 'usb0'), join(s.root, 'usb0.gone'))
     await until(() => s.st('away') !== null)
   })
 

@@ -151,6 +151,25 @@ describe('blockSpans', () => {
     const src = '<details><summary>没收尾</summary>\n\n里面一段。\n'
     expect(blockSpans(src)).toBeNull()
   })
+
+  it('居中的 <p align>(README 页眉)是一个段落块,和渲染出来的 P 对得上', () => {
+    const head = '<p align="center">\n  <a href="https://example.com"><img src="a.svg" width="880" alt="x"></a><br>\n  <b>说明</b>\n</p>'
+    const src = `${head}\n\n---\n\n正文。\n`
+    const spans = spansOf(src)
+    expect(spans.map((s) => s.type)).toEqual(['paragraph', 'hr', 'paragraph'])
+    expect(blockText(src, spans[0])).toBe(head)
+    expect(elsOf(render(src), spans).map((e) => e.tagName)).toEqual(['P', 'HR', 'P'])
+  })
+
+  it.each([
+    ['里面有块级标签', '<p align="center"><div>x</div></p>'],
+    ['一个 token 里两个 <p>', '<p>一</p>\n<p>二</p>'],
+    ['没收尾', '<p align="center">\n一段'],
+    ['收尾后面还有字', '<p>一</p> 二'],
+    ['别的容器', '<div align="center">x</div>']
+  ])('<p> 认不准的几种照旧整篇放弃:%s', (_, html) => {
+    expect(blockSpans(`${html}\n\n正文。\n`)).toBeNull()
+  })
 })
 
 describe('alignBlocks', () => {

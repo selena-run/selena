@@ -29,7 +29,10 @@
 // 任何角落都能命中它(`.contains()`,md-block-edit.tsx),里面如果还嵌着表格/列表,
 // `cellAt`/`itemAt` 一样能再往里切一层(它们认的是 `closest('td,th'|'li')`,不看嵌套深度)——
 // 唯一退化的是"details 里一段裸段落"只能整块一起改,而不是那一段单独改,这和本来就没有更细
-// 粒度可切的普通段落是同一档待遇。别的容器标签(`<div>`、自定义组件…)还是**整篇放弃**——
+// 粒度可切的普通段落是同一档待遇。
+//
+// 2026-12-31 补上了 `<p …>` 这一种(GitHub 上 README 居中的页眉都这么写):一个 token 里开合都全、
+// 里面只有行内标签的,渲染出来就是一个 P,按段落对。别的容器标签(`<div>`、自定义组件…)还是**整篇放弃**——
 // 这道闸的规矩没变:见过的、验过的才敢猜,没见过的宁可不猜。
 
 import { marked, type Tokens } from 'marked'
@@ -75,6 +78,11 @@ const DETAILS_CLOSE_ANYWHERE_RE = /<\/details\s*>/i
 /** 一个 html token 是不是以 `</details>` 收尾标签开头 —— 判"这个 token 是不是收尾"用这个。 */
 const DETAILS_CLOSE_RE = /^<\/details\s*>/i
 
+/** 整个 html token 就是一个 `<p …>…</p>`,里面只有行内标签 = 渲染出来恰好一个 P。
+ *  行内标签是白名单:块级标签(包括又一个 `<p>`)会让浏览器提前收掉这个 P,元素数就对不上了。 */
+const INLINE_P_RE =
+  /^ {0,3}<p(?:\s[^<>]*)?>(?:[^<]|<\/?(?:a|b|strong|i|em|img|br|code|kbd|sub|sup|span|picture|source)(?:\s[^<>]*)?\/?>)*<\/p>\s*$/i
+
 /** 段落的第一行是 `$$`(后面可跟 meta,但不许再有 `$`)= 一个公式块的开头 fence(micromark-extension-math 的判据)。 */
 const MATH_FENCE_RE = /^ {0,3}\${2,}[^$\n]*\n/
 
@@ -94,7 +102,7 @@ const isAside = (el: Element): boolean =>
  * 源文本 → 每个顶层块的区间。**自检没过返回 null**(= 这份文档整篇不可块编辑)。
  *
  * null 的三种由来,都是"宁可不给"那一侧:
- *   ① 有非空的 html token(见文件头的 `<details>`);
+ *   ① 有非空的 html token(`<details>` 和只含行内标签的 `<p>` 除外,见文件头);
  *   ② 冒出白名单外的 token 类型;
  *   ③ `raw` 和原文对不上 —— 理论上不该发生(raw 是原文的切片),但这条是整套映射的地基,
  *      塌了就什么都不该做。逐块 `startsWith` 比一次性拼接省一份内存,强度一样。
@@ -154,6 +162,10 @@ export function blockSpans(src: string): BlockSpan[] | null {
       // 走这里而不是上面那条分支 —— 渲染出来同样是一个 DETAILS 元素。
       if (DETAILS_OPEN_RE.test(t.raw) && DETAILS_CLOSE_ANYWHERE_RE.test(t.raw)) {
         out.push({ start, end: at, type: 'details' })
+        continue
+      }
+      if (INLINE_P_RE.test(t.raw)) {
+        out.push({ start, end: at, type: 'paragraph' })
         continue
       }
       return null // ①

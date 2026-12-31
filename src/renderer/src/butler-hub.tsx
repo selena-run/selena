@@ -418,8 +418,8 @@ function ButlerTaskRow({ task, now, running }: { task: OrgTask; now: number; run
     <li className={`butler__today-row${overdue ? ' is-overdue' : ''}`}>
       {/* 完成键 —— 与待办清单行**同一枚组件**(ui-shared 的 TaskCheck)。这儿原先是一个裸的
           文本 ✓ 且恒显,读起来像"已经完成了",其实是"点我完成"。
-          ⚠️ 它的三档色由 `.butler-drawer .taskcheck` 覆盖成写死的浅色值 —— 这块玻璃卡恒浅、
-          不跟应用主题走(同 `.butler__today-src` 那个坑)。 */}
+          ⚠️ 它的三档色由 `.butler-drawer .taskcheck` 覆盖成抽屉自己的 `--butler-check-*` —— 这块玻璃卡自带明暗、
+          不吃全局主题色(同 `.butler__today-src` 那个坑)。 */}
       <TaskCheck
         className="butler__today-check"
         done={false}
@@ -428,8 +428,8 @@ function ButlerTaskRow({ task, now, running }: { task: OrgTask; now: number; run
       />
       {/* 来源 —— 位置与待办清单行一致(完成键之后、标题之前),同一枚图标同一档色:这两处
           讲的是同一件事,画得不一样读者就会以为是两件事。
-          ⚠️ 色**必须走 class**,不能像清单那样内联 `sourceTint()` —— 这块玻璃卡是恒浅的、
-          不跟应用主题走,而 `--info` 在深色主题下是提亮过的 #3f8cff,压上去会发虚
+          ⚠️ 色**必须走 class**,不能像清单那样内联 `sourceTint()` —— 这块玻璃卡是自带明暗的、
+          不吃全局主题色,而 `--info` 在深色主题下是提亮过的 #3f8cff,压上去会发虚
           (`.butler-drawer .butler__today-src` 那条覆盖给的是浅色档)。 */}
       <span className={`butler__today-src is-${src.tone}`} title={src.label}>
         <SrcIcon size={16} />

@@ -18,7 +18,7 @@ import { DEFAULT_HARNESS_CAPS } from './harness-caps'
 const LOCAL: Harness = { id: 'local', name: '本机 Claude Code', runtime: 'claude-code', location: 'local', builtin: true }
 const VM: Harness = { id: 'colima', name: 'Colima', runtime: 'claude-code', location: 'remote', transport: { kind: 'colima', profile: 'default', localPort: 60790 } }
 const VM_CODEX: Harness = { ...VM, id: 'colima-codex', name: 'Colima · Codex', runtime: 'codex' }
-const VM_CURSOR: Harness = { ...VM, id: 'colima-cursor', name: 'Colima · Cursor', runtime: 'cursor' }
+const VM_CURSOR: Harness = { ...VM, id: 'colima-cursor', name: 'Colima · Grok Build', runtime: 'cursor' }
 const OA_KEY: Account = { id: 'oa', name: 'OpenAI key', short: 'OA', protocol: 'openai', kind: 'gateway', models: {}, baseUrl: 'https://api.openai.com/v1' }
 const CLAUDE_SUB: Account = { id: 'sub', name: 'Claude 订阅', short: '订阅', protocol: 'anthropic', kind: 'subscription', models: {} }
 

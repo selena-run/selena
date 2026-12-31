@@ -143,7 +143,7 @@ describe('会话记录', () => {
     expect(extraStores()).toEqual([])
   })
 
-  it('只有执行节点上的 Cursor:本机不登记', () => {
+  it('只有执行节点上的 Grok Build:本机不登记', () => {
     records = [cursor('r', { location: 'remote' })]
     m.syncCursorStore()
     expect(extraStores()).toEqual([])
@@ -195,7 +195,7 @@ describe('密钥和 sudo', () => {
     expect(JSON.stringify(audits)).not.toContain('hunter2')
   })
 
-  it('提示词讲的是 Cursor 那一版;要密钥的工具自己会弹卡,不再过一张批准卡', async () => {
+  it('提示词讲的是 Grok Build 那一版;要密钥的工具自己会弹卡,不再过一张批准卡', async () => {
     const d = openWith({ requestAskpassPassword: async () => null })
     expect(d.systemAppend).toContain('request_secret')
     expect(d.systemAppend).toContain('不要**用读文件、搜索工具去看')

@@ -220,7 +220,7 @@ describe('acp-session:模式与模型', () => {
     expect(r.session.currentMode!()).toBe('plan')
   })
 
-  it('profile 用 modes.plan(Cursor 那种):plan → set_mode plan;agent 推 current_mode_update 离开 plan → 跟到 edit', async () => {
+  it('profile 用 modes.plan(Grok Build 那种):plan → set_mode plan;agent 推 current_mode_update 离开 plan → 跟到 edit', async () => {
     const r = rig({
       config: { mode: 'plan' },
       profile: { modes: { strict: 'ask', plan: 'plan' }, planConfig: undefined },

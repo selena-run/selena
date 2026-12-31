@@ -55,7 +55,7 @@ describe('engineChoices:能选什么只由引擎表决定', () => {
     try {
       const desc = new Map(engineChoices([KEY, acc('cu', 'cursor', 'gateway')]).map((c) => [c.accountId, c.desc]))
       expect(desc.get('cx-key')).toBe('Codex · 按量付费的网关 / API key')
-      expect(desc.get('cu')).toBe('Cursor · API key')
+      expect(desc.get('cu')).toBe('Grok Build · API key')
     } finally {
       cu.implemented = real
     }

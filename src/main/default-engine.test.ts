@@ -155,12 +155,12 @@ describe('后台槽位单独选引擎', () => {
     expect(m.mc.modelUnconfiguredWarning('butler', { slot: 'butler' })).toBeNull()
   })
 
-  it('★ 只收官方 key 的引擎(Cursor):没配模型不拦,由它自己的默认顶上', async () => {
+  it('★ 只收官方 key 的引擎(Grok Build):没配模型不拦,由它自己的默认顶上', async () => {
     const cursor = (await import('../shared/engines')).ENGINES.cursor as { implemented: boolean }
     const real = cursor.implemented
     cursor.implemented = true
     try {
-      expect(m.as.createAccount({ id: 'cu-key', name: 'Cursor key', protocol: 'cursor', kind: 'gateway' }).ok).toBe(true)
+      expect(m.as.createAccount({ id: 'cu-key', name: 'Grok Build key', protocol: 'cursor', kind: 'gateway' }).ok).toBe(true)
       patchSlot('butler', { runtime: 'cursor', accountId: 'cu-key' })
       expect(m.mc.backgroundTargetFor('butler')).toMatchObject({ runtime: 'cursor', accountId: 'cu-key' })
       expect(m.mc.modelUnconfiguredWarning('butler', { slot: 'butler' })).toBeNull()

@@ -86,10 +86,10 @@ const RAW_SKIP = /-delta$|^partial-/
 const MODELS_WAIT_MS = 8_000
 const RELEASE_WAIT_MS = 5_000
 
-const CRASH_TEXT = 'Cursor 进程意外退出了。再发一句会重新启动它并接着这段会话。'
-const UNASKED_TEXT = '没有先来问过 Selena,确认卡和「永不允许」都没能管到它。这不正常,多半是这一版 Cursor SDK 的做法变了;要紧的话先停下来,看看它改了什么。'
-const DEAD_TEXT = 'Cursor 进程已经退出了,这一句没有发出去。再发一次会重新启动它。'
-export const CURSOR_NO_REWIND = 'Cursor 会话的回退没有接上快照(这是装配的问题,不是你的对话)。'
+const CRASH_TEXT = 'Grok Build 进程意外退出了。再发一句会重新启动它并接着这段会话。'
+const UNASKED_TEXT = '没有先来问过 Selena,确认卡和「永不允许」都没能管到它。这不正常,多半是这一版 Grok Build SDK 的做法变了;要紧的话先停下来,看看它改了什么。'
+const DEAD_TEXT = 'Grok Build 进程已经退出了,这一句没有发出去。再发一次会重新启动它。'
+export const CURSOR_NO_REWIND = 'Grok Build 会话的回退没有接上快照(这是装配的问题,不是你的对话)。'
 const NO_APPEND_RE = /system prompt is not enabled/i
 
 const COMPACT: SlashCommandInfo = { name: 'compact', description: '整理记忆:把前面的对话压缩成摘要,腾出上下文', argumentHint: '' }
@@ -157,7 +157,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
   let compactingSince: number | null = null
 
   const stall = createStallWatchdog((sec) => {
-    emit({ kind: 'notice', runId, level: 'warn', text: `等了 ${sec} 秒还没开始回。这段时间里 Cursor 没报错,多半还在服务端排队。要中断就点停止。` })
+    emit({ kind: 'notice', runId, level: 'warn', text: `等了 ${sec} 秒还没开始回。这段时间里 Grok Build 没报错,多半还在服务端排队。要中断就点停止。` })
   }, deps.stallMs)
   // 直接出站:自己数的秒不是引擎的动静,不能摘看门狗的弦。
   const heartbeat = createCodexHeartbeat({ runId, now, emit: (e) => handlers.onEvent(e), everyMs: deps.heartbeatMs })
@@ -229,7 +229,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
       recordRaw({ status, message })
       if (/reconnecting/i.test(status) && !turn.toldReconnect) {
         turn.toldReconnect = true
-        say('warn', '和 Cursor 的连接断了,正在重连…')
+        say('warn', '和 Grok Build 的连接断了,正在重连…')
       }
     },
     onEnded(id, result) {
@@ -254,7 +254,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
         closeTurn(t, null)
       }
       queued.length = 0
-      if (info.startError) say('error', `Cursor 没能启动:${info.startError}`, info.stderrTail || undefined)
+      if (info.startError) say('error', `Grok Build 没能启动:${info.startError}`, info.stderrTail || undefined)
       else if (!info.expected) say('error', CRASH_TEXT, info.error?.message ?? (info.stderrTail || undefined))
       setIdle()
       heartbeat.close()
@@ -311,7 +311,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
       if (exists && (e?.code === 'agent_not_found' || e?.name === 'AgentNotFoundError')) {
         await open(false, servers, append)
         prefix = !append && !!deps.systemAppend
-        say('warn', '上一段的上下文找不到了,Cursor 从头开始(前面的记录还在)。')
+        say('warn', '上一段的上下文找不到了,Grok Build 从头开始(前面的记录还在)。')
       } else if (!exists && /already exists/i.test(e?.message ?? '')) {
         await open(true, servers, append)
       } else throw err
@@ -373,7 +373,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
     try {
       await ensureOpen()
     } catch (err) {
-      return fail(t, err, config.resume && !warned.has('session') ? '接不上上一段 Cursor 会话:' : 'Cursor 没能开始这一轮:')
+      return fail(t, err, config.resume && !warned.has('session') ? '接不上上一段 Grok Build 会话:' : 'Grok Build 没能开始这一轮:')
     }
     if (gone(t)) return
     if (t.kind === 'chat') {
@@ -413,7 +413,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
       // 宿主说没有这段会话:下一句重开(上下文在盘上)。
       if (err instanceof EngineRpcError && err.code === CURSOR_RPC.noAgent) opened = false
       if (retryWithoutAppend(t, sdkErrorOf(err) ?? undefined)) return
-      return fail(t, err, t.kind === 'compact' ? 'Cursor 没能整理这段对话的记忆:' : 'Cursor 没能开始这一轮:')
+      return fail(t, err, t.kind === 'compact' ? 'Grok Build 没能整理这段对话的记忆:' : 'Grok Build 没能开始这一轮:')
     }
     const pending = early
     early = []
@@ -440,7 +440,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
       try {
         await ensureOpen()
       } catch (err) {
-        return fail(t, err, 'Cursor 没能开始这一轮:')
+        return fail(t, err, 'Grok Build 没能开始这一轮:')
       }
       if (gone(t)) return
       await start(t)
@@ -463,7 +463,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
     const bad = result.status === 'error'
     // 没跑完的那一轮不进 SDK 的上下文,说明要跟着下一句再带一次。
     if (t.kind === 'chat' && result.status === 'finished') prefix = false
-    if (bad) report(result.error ?? { message: 'Cursor 没有说原因。' }, t.kind === 'compact' ? 'Cursor 没能整理这段对话的记忆:' : '')
+    if (bad) report(result.error ?? { message: 'Grok Build 没有说原因。' }, t.kind === 'compact' ? 'Grok Build 没能整理这段对话的记忆:' : '')
     // 没来得及插进去的,当下一句。
     queued.unshift(...early.splice(0).map((text) => ({ text, images: [] })))
     setIdle()
@@ -511,7 +511,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
 
   /** 点停止时还没送到的话:不自动另起一轮(他刚让它停),也不能悄悄没了。 */
   function dropUnsent(n: number): void {
-    if (n > 0) sayOnce(`unsent-${turn?.id ?? ''}`, 'info', '点停止的时候还有话没送到 Cursor,没有发出去。需要的话再发一次。')
+    if (n > 0) sayOnce(`unsent-${turn?.id ?? ''}`, 'info', '点停止的时候还有话没送到 Grok Build,没有发出去。需要的话再发一次。')
   }
 
   async function steer(text: string): Promise<void> {
@@ -580,7 +580,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
       return { kind: 'rejected', reason }
     }
     if (!call) {
-      say('warn', `Cursor 要做一个操作(${String(r.kind) || '未知'}),但没给出足够的内容让 Selena 判断,已拒绝。`)
+      say('warn', `Grok Build 要做一个操作(${String(r.kind) || '未知'}),但没给出足够的内容让 Selena 判断,已拒绝。`)
       return reject('Selena 看不出这个操作具体要做什么,没有放行。')
     }
     const command = r.kind === 'shell' ? r.command : null
@@ -634,7 +634,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
     if (t.writes.approved > 0) t.writes.approved--
     else if (!warned.has('unasked')) {
       warned.add('unasked')
-      say('error', `Cursor 改了 ${path || '一个文件'},${UNASKED_TEXT}`)
+      say('error', `Grok Build 改了 ${path || '一个文件'},${UNASKED_TEXT}`)
     }
   }
 
@@ -654,7 +654,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
       const compact = imgs.length === 0 ? /^\/compact(?:\s+([\s\S]+))?$/.exec(text) : null
       if (compact) {
         if (busy) return say('warn', '这一轮还在跑,等它结束再整理记忆。')
-        if (compact[1]) say('info', 'Cursor 整理记忆时不收额外说明,按它自己的方式整理。')
+        if (compact[1]) say('info', 'Grok Build 整理记忆时不收额外说明,按它自己的方式整理。')
         return begin('compact', '', [])
       }
       if (!busy) return begin('chat', text, imgs)
@@ -705,7 +705,7 @@ export function createCursorSession(config: SessionConfig, handlers: SessionHand
       }
     },
     rawLog: () => rawLog.slice(),
-    stopTask: async () => ({ ok: false, error: 'Cursor 不支持单独停一个子代理,点停止会把这一轮整个停下。' }),
+    stopTask: async () => ({ ok: false, error: 'Grok Build 不支持单独停一个子代理,点停止会把这一轮整个停下。' }),
     async rewind(id): Promise<RewindResult> {
       if (!deps.checkpoints) return { ok: false, filesChanged: 0, error: CURSOR_NO_REWIND }
       const r = await deps.checkpoints.rewind(id, false)
@@ -758,11 +758,11 @@ const NETWORK_RE = /^(TIMEOUT|NETWORK_ERROR|unavailable|deadline_exceeded)$/
 export function cursorErrorText(e: CursorErrorInfo, hasKey: boolean): { text: string; login: boolean } {
   const code = e.code ?? ''
   if (e.name === 'AuthenticationError' || e.status === 401 || LOGIN_RE.test(code) || BAD_KEY_RE.test(code) || /not logged in|unauthenticated/i.test(e.message)) {
-    return hasKey ? { text: 'Cursor 不认这个账号的 API key,去「设置 → 模型」里核对一下。', login: false } : { text: 'Cursor 还没登录,或者登录过期了。', login: true }
+    return hasKey ? { text: 'Grok Build 不认这个账号的 API key,去「设置 → 模型」里核对一下。', login: false } : { text: 'Grok Build 还没登录,或者登录过期了。', login: true }
   }
-  if (PLAN_RE.test(code)) return { text: `你的 Cursor 套餐或权限用不了这个。Cursor 的原话:${e.message}`, login: false }
-  if (e.name === 'RateLimitError' || e.status === 429 || LIMIT_RE.test(code)) return { text: 'Cursor 说请求太多或者额度用完了,过一会儿再试。', login: false }
-  if (e.name === 'NetworkError' || NETWORK_RE.test(code)) return { text: '连不上 Cursor 的服务,或者它一直没回。检查一下网络再试。', login: false }
+  if (PLAN_RE.test(code)) return { text: `你的 Grok Build 套餐或权限用不了这个。Grok Build 的原话:${e.message}`, login: false }
+  if (e.name === 'RateLimitError' || e.status === 429 || LIMIT_RE.test(code)) return { text: 'Grok Build 说请求太多或者额度用完了,过一会儿再试。', login: false }
+  if (e.name === 'NetworkError' || NETWORK_RE.test(code)) return { text: '连不上 Grok Build 的服务,或者它一直没回。检查一下网络再试。', login: false }
   return { text: e.message, login: false }
 }
 

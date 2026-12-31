@@ -51,5 +51,5 @@ export function missingAskGate(sdkDir: string): string | null {
     for (const key of left) if (src.includes(key)) left.delete(key)
     if (left.size === 0) return null
   }
-  return '这个版本的 Cursor SDK 改文件或读工作区外的文件之前不会来问,Selena 拦不住它,所以没有启用。'
+  return '这个版本的 Grok Build SDK 改文件或读工作区外的文件之前不会来问,Selena 拦不住它,所以没有启用。'
 }

@@ -68,13 +68,13 @@ export function parseCursorLogin(stdout: string): EngineLogin {
     v = null
   }
   if (v?.status === 'logged-out') return { state: 'out' }
-  if (v?.status === 'logged-in') return { state: 'in', via: typeof v.email === 'string' && v.email ? `Cursor 账号 ${v.email}` : 'Cursor 账号', subscription: true }
+  if (v?.status === 'logged-in') return { state: 'in', via: typeof v.email === 'string' && v.email ? `Grok Build 账号 ${v.email}` : 'Grok Build 账号', subscription: true }
   const seen = stdout.trim()
   return { state: 'unknown', error: seen ? `认不出登录状态:${seen.slice(0, 200)}` : '没有问到登录状态' }
 }
 
 export const CURSOR_PROJECT_CONFIG_NOTICE =
-  '这个项目自带 Cursor 配置(里面有会自动执行的 hook 或 MCP),Selena 没有读它,免得打开一个仓库就跑起里面的命令。项目规则(.cursor/rules)也因此一起没带上;AGENTS.md 里要紧的话可以直接在对话里说。'
+  '这个项目自带 Grok Build 配置(里面有会自动执行的 hook 或 MCP),Selena 没有读它,免得打开一个仓库就跑起里面的命令。项目规则(.cursor/rules)也因此一起没带上;AGENTS.md 里要紧的话可以直接在对话里说。'
 
 /** 这个目录的 Cursor 配置读哪几处。 */
 export function cursorSettings(cwd: string, home?: string): { sources: CursorSettingSource[]; notice?: string } {

@@ -128,7 +128,7 @@ const taskTitles = async (page) => {
   return (Array.isArray(list) ? list : (list?.tasks ?? [])).map((t) => t.title)
 }
 
-group('本机 Cursor 引擎(假 SDK)')
+group('本机 Grok Build 引擎(假 SDK)')
 
 const root = flippedRoot()
 const dir = project()
@@ -150,14 +150,14 @@ let projectId = null
 let sessionId = null
 const forks = []
 
-await check('CU1', '设置里:Cursor 那块说还没安装,点「安装」就装上钉死的版本,接着说还没登录', async () => {
+await check('CU1', '设置里:Grok Build 那块说还没安装,点「安装」就装上钉死的版本,接着说还没登录', async () => {
   await openSettings(page, '模型')
   await loginState(page, 'no-cli')
   has(await block(page).innerText(), '还没安装')
   await shot(page, 'cursor-not-installed')
   await block(page).getByRole('button', { name: '安装', exact: true }).click()
   await loginState(page, 'out')
-  has(await block(page).innerText(), `Cursor 组件装好了(${FAKE_CURSOR_VERSION})`)
+  has(await block(page).innerText(), `Grok Build 组件装好了(${FAKE_CURSOR_VERSION})`)
   ok(existsSync(join(profile, 'cursor/sdk', FAKE_CURSOR_VERSION, 'node_modules/@cursor/sdk/package.json')), '装在 userData 下、按版本分目录')
   await shot(page, 'cursor-installed')
 })
@@ -166,7 +166,7 @@ await check('CU2', '点「登录」:终端盖在设置上,给出网址;网页点
   await block(page).getByRole('button', { name: '登录', exact: true }).click()
   const rows = page.locator('[data-plugin-terminal] .xterm-rows')
   await until(async () => (await rows.textContent())?.includes('cursor.example/login'), { timeout: 15_000, label: '终端里有网址' })
-  has(await page.locator('[data-plugin-terminal]').innerText(), '登录 Cursor')
+  has(await page.locator('[data-plugin-terminal]').innerText(), '登录 Grok Build')
   await shot(page, 'cursor-login')
   flag(profile, 'approve')
   await loginState(page, 'in')
@@ -175,10 +175,10 @@ await check('CU2', '点「登录」:终端盖在设置上,给出网址;网页点
 })
 
 await check('CU3', '新建引擎:本机的建得出来,放到 VM 上的说不行;新项目用它', async () => {
-  const made = await api(page, () => window.api.harness.create({ id: 'cu', name: 'Cursor', runtime: 'cursor', location: 'local' }))
+  const made = await api(page, () => window.api.harness.create({ id: 'cu', name: 'Grok Build', runtime: 'cursor', location: 'local' }))
   ok(made?.ok, JSON.stringify(made))
   const vm = await api(page, () =>
-    window.api.harness.create({ id: 'cu-vm', name: 'Cursor VM', runtime: 'cursor', location: 'remote', transport: { kind: 'colima', profile: 'selena-cu', localPort: 8797 } })
+    window.api.harness.create({ id: 'cu-vm', name: 'Grok Build VM', runtime: 'cursor', location: 'remote', transport: { kind: 'colima', profile: 'selena-cu', localPort: 8797 } })
   )
   ok(vm?.ok === false, `VM 上的先不给建:${JSON.stringify(vm).slice(0, 200)}`)
   const caps = await api(page, (id) => window.api.harness.caps(id), HARNESS_ID)
@@ -340,7 +340,7 @@ await check('CU20', '密钥:要值的卡 → 命令里用得上,界面、历史�
   const hist = JSON.stringify(await api(page, (id) => window.api.agent.sessionTranscript(id), sid))
   has(hist, '«secret:CU20_TOKEN»', '历史里是占位')
   for (const [what, s] of [['事件', JSON.stringify([a.evs, b.evs])], ['卡片', JSON.stringify(b.cards)], ['历史', hist]]) ok(!s.includes(SECRET_VALUE), `${what}里没有明文`)
-  eq(filesWith(join(profile, 'cursor'), SECRET_VALUE), [], 'Cursor 的目录里没有明文')
+  eq(filesWith(join(profile, 'cursor'), SECRET_VALUE), [], 'Grok Build 的目录里没有明文')
 })
 
 await check('CU21', 'sudo:批准之后弹密码卡,密码送到;取消就不跑', async () => {
@@ -357,11 +357,11 @@ await check('CU21', 'sudo:批准之后弹密码卡,密码送到;取消就不跑'
   ok(!no.text.includes('FAKE-SUDO-OK'), `取消了没跑:${no.text}`)
 })
 
-await check('CU14', '模型下拉是 Cursor 自己的单子', async () => {
+await check('CU14', '模型下拉是 Grok Build 自己的单子', async () => {
   has(JSON.stringify(await api(page, () => window.api.model.engineModels({ runtime: 'cursor' }))), 'fake-large', '模型')
 })
 
-await check('CU24', '侧问:Cursor 做不到,按钮不在,`/btw` 说清发不出去、不进主对话;别的引擎的项目照旧有', async () => {
+await check('CU24', '侧问:Grok Build 做不到,按钮不在,`/btw` 说清发不出去、不进主对话;别的引擎的项目照旧有', async () => {
   const btn = page.locator('.pane--chat button[aria-label="岔开问一句"]:visible')
   const input = page.locator('.pane--chat .chat__input:visible')
   const go = async (id) => {
@@ -372,7 +372,7 @@ await check('CU24', '侧问:Cursor 做不到,按钮不在,`/btw` 说清发不出
   }
   const all = (await api(page, () => window.api.project.list())).projects
   const other = all.find((p) => p.id !== projectId)
-  ok(other, '还有一个不是 Cursor 的项目可以对照')
+  ok(other, '还有一个不是 Grok Build 的项目可以对照')
   await go(other.id)
   await btn.waitFor({ timeout: 10_000 })
   await go(projectId)
@@ -387,7 +387,7 @@ await check('CU24', '侧问:Cursor 做不到,按钮不在,`/btw` 说清发不出
   await input.fill('')
 })
 
-await check('CU15', '设成默认引擎:今日建议走 Cursor,记得上用量', async () => {
+await check('CU15', '设成默认引擎:今日建议走 Grok Build,记得上用量', async () => {
   flag(profile, 'reply', '{"suggestions":[]}')
   const set = await api(page, (id) => window.api.harness.update(id, { isDefault: true }), HARNESS_ID)
   ok(set?.ok, JSON.stringify(set).slice(0, 200))
@@ -398,20 +398,20 @@ await check('CU15', '设成默认引擎:今日建议走 Cursor,记得上用量',
   ok(after > before, `token 涨了(${before} → ${after};这个 profile 里 Claude 没登录,涨了只可能是它)`)
 })
 
-await check('CU16', '助理跟着走 Cursor:加待办不弹卡、真加进去;「只看不动」档加不进去,原话给到模型', async () => {
+await check('CU16', '助理跟着走 Grok Build:加待办不弹卡、真加进去;「只看不动」档加不进去,原话给到模型', async () => {
   await api(page, () => window.api.butler.newSession())
   const a = await turn(page, '!mcp selena add_task {"title":"cu16-该有"}\n!opts', { runId: BUTLER })
   eq([a.errors, a.cards], [[], []], '报错 / 卡片')
   ok((await taskTitles(page)).includes('cu16-该有'), `加上了(${a.text.slice(0, 300)})`)
   const o = JSON.parse(a.text.split('\n').find((l) => l.startsWith('{"append"')))
-  ok(o.cwd !== dir && o.settingSources.length === 0, `不在项目里跑、不读用户的 Cursor 配置(${o.cwd})`)
+  ok(o.cwd !== dir && o.settingSources.length === 0, `不在项目里跑、不读用户的 Grok Build 配置(${o.cwd})`)
   await api(page, () => window.api.butler.setPermissions({ level: 'readonly', allow: [], deny: [], redlines: true }))
   const b = await turn(page, '!mcp selena add_task {"title":"cu16-不该有"}', { runId: BUTLER })
   eq([b.cards, (await taskTitles(page)).includes('cu16-不该有')], [[], false], '只看不动')
   has(b.text, '只看不动', '模型看到的原因')
 })
 
-await check('CU22', '用量页:读得到 Cursor 的用量、按项目分;不认得的模型说价格未知', async () => {
+await check('CU22', '用量页:读得到 Grok Build 的用量、按项目分;不认得的模型说价格未知', async () => {
   const d = await api(page, () => window.api.agent.usageDetail('cursor'))
   ok(d?.available && d.total.requests > 5, `请求数:${JSON.stringify(d).slice(0, 300)}`)
   const mine = d.projects.find((p) => p.label === basename(dir))

@@ -215,13 +215,13 @@ describe('按哪个引擎判(capsForTab)', () => {
   /** 活着的会话在 `running` 上、项目绑着 `harnessId`。 */
   const at = (running?: HarnessRuntime, harnessId?: string): HarnessCaps => capsForTab('p', running, [{ id: 'p', harnessId }], harnesses, caps)
 
-  it('★ 对话还开在 Claude 上,项目换成 Cursor:侧问和停子代理照旧给,别的按项目的来', () => {
+  it('★ 对话还开在 Claude 上,项目换成 Grok Build:侧问和停子代理照旧给,别的按项目的来', () => {
     const c = at('claude-code', 'cur')
     expect(c).toEqual({ ...caps.cur, sideQuestion: true, stopTask: true })
     expect(at('claude-code', 'cur'), '引用稳定,不然 Composer 的 memo 白加').toBe(c)
   })
 
-  it('★ 反过来:对话还开在 Cursor 上,项目换成 Claude → 这段对话仍然给不了', () => {
+  it('★ 反过来:对话还开在 Grok Build 上,项目换成 Claude → 这段对话仍然给不了', () => {
     expect(at('cursor')).toEqual({ ...caps.local, sideQuestion: false, stopTask: false })
   })
 

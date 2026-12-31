@@ -714,7 +714,7 @@ describe('harness:probe', () => {
 })
 
 describe('harness:engine-install*(由 Selena 装的引擎)', () => {
-  it('Cursor:开始装 / 问进度各走各的', async () => {
+  it('Grok Build:开始装 / 问进度各走各的', async () => {
     expect(await call('harness:engine-install', 'cursor')).toEqual({ phase: 'installing' })
     expect(await call('harness:engine-install-state', 'cursor')).toBeNull()
     expect(cursorInstalls).toEqual(['start', 'state'])

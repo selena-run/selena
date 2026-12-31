@@ -266,7 +266,7 @@ describe('① 引擎对等:新引擎一接通就出现,不用改界面', () => {
     return add
   }
 
-  it('把 Cursor 翻成已接通 ⇒ 多出一块,登录和 API key 两个入口都有', async () => {
+  it('把 Grok Build 翻成已接通 ⇒ 多出一块,登录和 API key 两个入口都有', async () => {
     cursorInfo.implemented = true
     seed()
     await render(page())
@@ -275,7 +275,7 @@ describe('① 引擎对等:新引擎一接通就出现,不用改界面', () => {
     expect(byText('button', '用 API key', block('cursor'))).toBeTruthy()
   })
 
-  it('★ 加 Cursor 的 key:没有服务地址这一格,存完拿它问一次模型', async () => {
+  it('★ 加 Grok Build 的 key:没有服务地址这一格,存完拿它问一次模型', async () => {
     const add = await addKey()
     expect(block('cursor').textContent).not.toContain('服务地址')
     api.account.create.mockResolvedValueOnce({ ok: true, account: CU_KEY })
@@ -297,7 +297,7 @@ describe('① 引擎对等:新引擎一接通就出现,不用改界面', () => {
     expect(block('cursor').textContent).toContain('加上了,但用这个 key 问不到模型:API key 无效')
   })
 
-  it('Cursor 账号的卡片:写「API key」,没有服务地址、测试连接、接入方式', async () => {
+  it('Grok Build 账号的卡片:写「API key」,没有服务地址、测试连接、接入方式', async () => {
     cursorInfo.implemented = true
     seed({ accounts: [CLAUDE, CU_KEY] })
     await render(page())
@@ -305,13 +305,13 @@ describe('① 引擎对等:新引擎一接通就出现,不用改界面', () => {
     expect(row.querySelector('.ea__row')!.textContent).toContain('API key')
     await click(byText('button', '编辑', row))
     await settle()
-    expect(row.querySelector('input[placeholder="Cursor API key"]')).toBeTruthy()
+    expect(row.querySelector('input[placeholder="Grok Build API key"]')).toBeTruthy()
     expect(row.textContent).not.toMatch(/服务地址|测试连接|接入方式|走网关/)
   })
 
   it('组件还没装 ⇒ 说「还没安装」、给「安装」,不说没找到命令行', async () => {
     cursorInfo.implemented = true
-    loginResult = { state: 'no-cli', hint: '还没装 Cursor 组件' }
+    loginResult = { state: 'no-cli', hint: '还没装 Grok Build 组件' }
     seed()
     await render(page())
     expect(block('cursor').textContent).toContain('还没安装')
@@ -582,7 +582,7 @@ describe('⑤ EngineDetectRow 四态', () => {
   })
 })
 
-describe('由 Selena 装的引擎(Cursor 组件)', () => {
+describe('由 Selena 装的引擎(Grok Build 组件)', () => {
   const row = (): string => host.querySelector('[data-engine-detect]')?.textContent ?? ''
   const MISSING: EngineDetect = { state: 'missing', hint: '还没安装。' }
   afterEach(() => {
@@ -593,7 +593,7 @@ describe('由 Selena 装的引擎(Cursor 组件)', () => {
   it('没装:叫「组件」、给「安装」,不提 PATH 和命令行', async () => {
     detectResult = MISSING
     await render(<EngineDetectRow runtime="cursor" />)
-    expect(row()).toContain('Cursor 组件')
+    expect(row()).toContain('Grok Build 组件')
     expect(byText('button', '安装', host)).toBeTruthy()
     expect(host.textContent).not.toMatch(/PATH|命令行/)
   })

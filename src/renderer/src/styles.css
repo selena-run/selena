@@ -4721,7 +4721,7 @@ label.ea__pick {
   font-size: var(--fs-xs);
   /* 这枚箭头**只**出现在抽屉里(settings.tsx 的看板节标题),所以直接指玻璃自己的次要墨水,
      不走文件末尾那张登记表 —— 走表就要多一层 `.butler-drawer` 前缀去赢自己。
-     原先吃全局 `--muted`,深色主题下 #9aa0aa 压这块恒浅玻璃 **1.35 : 1**。 */
+     原先吃全局 `--muted`,深色主题下 #9aa0aa 压这块自带明暗的玻璃 **1.35 : 1**。 */
   color: var(--butler-ink-soft);
 }
 /* 对话态:看板整个让位。
@@ -4914,7 +4914,7 @@ label.ea__pick {
 /* `tone:'soft'`(代码评审这类):比「有人等你回」轻(不是有人当面等你回话)、比「有活放着没管」重
    (它欠着别人 / 挡着你自己的活)。所以给一档比 accent 淡的品牌紫 —— 和 accent 同色系但压一档,
    读起来就是"同一类事,没那么急"。
-   ⚠️ 这块玻璃卡**恒浅**、不跟应用主题走,所以写死浅色档那支紫(不能用 var(--accent):深色主题下
+   ⚠️ 这块玻璃卡**自带明暗**、不吃全局主题色,所以写死浅色档那支紫(不能用 var(--accent):深色主题下
    它是提亮过的,压在浅底上会发虚 —— 同 .butler__attn-act 那条)。 */
 .butler__attn-row--tone-soft {
   border-left-color: var(--butler-attn-mr-border);
@@ -4923,16 +4923,16 @@ label.ea__pick {
 /* 「有活放着没管」是这一节里**最轻**的一档:它不是"错过有代价",是顺手提一句(所以也不进自动
    弹出,见 attention-plan.ts 的 AUTO_OPEN_KINDS)。故压成中性灰 + 几乎不上底色 —— 和上面那几条
    一样醒目就等于把"提醒"这个词用废了。
-   ⚠️ 这块玻璃卡**恒浅**,不跟应用主题走,所以这里写死浅色档那支灰(不能用 var(--muted):
+   ⚠️ 这块玻璃卡**自带明暗**、不吃全局主题色,所以这里写死浅色档那支灰(不能用 var(--muted):
    深色主题下它是提亮过的,压在浅底上会发虚 —— 同 .butler__attn-act 那条)。 */
 .butler__attn-row--local,
 .butler__attn-row--tone-quiet {
   border-left-color: var(--butler-ink-border);
   background: var(--butler-ink-tint);
 }
-/* 2026-09-04:上面 `--tone-soft`/`--local` 几档当年已经按"这块玻璃恒浅、不跟应用主题走"
+/* 2026-09-04:上面 `--tone-soft`/`--local` 几档当年已经按"这块玻璃自带明暗、不吃全局主题色"
    写死过了,但最先写的这三档(基规则默认档 / `--meeting` / `--tone-accent`)当时漏改,还在读两态的
-   `--warn`/`--err`/`--accent` —— 深色主题下这三支都是为深底提亮过的,压在恒浅玻璃上同样会
+   `--warn`/`--err`/`--accent` —— 深色主题下这三支都是为深底提亮过的,压在自带明暗的玻璃上同样会
    发虚(同上面每一条 ⚠️ 的机制)。这里补齐,取值对齐已有的 drawer 本地墨水:
    默认档(会议之外的通用提醒)取 `--butler-badge-attn-ink`(#8a5a12,琥珀,和抽屉里别处的
    「注意」徽记同一支墨);`--meeting` 取 `--butler-status-danger-ink`;`--tone-accent` 取
@@ -5013,7 +5013,7 @@ label.ea__pick {
   padding: 0;
   font: inherit;
   font-size: var(--fs-sm);
-  /* ⚠️ 颜色**不在这儿定**:秘书抽屉那块玻璃卡是**恒浅**的、不跟应用主题走,所以直接吃
+  /* ⚠️ 颜色**不在这儿定**:秘书抽屉那块玻璃卡是**自带明暗**、不吃全局主题色,所以直接吃
      `--muted` / `--text` 会在深色主题下变成浅色压在浅底上(等于把字擦掉)。真值写在
      styles.css 末尾那张 `.butler-drawer .butler__*` 覆盖表里,和抽屉里其它文字一处。
      这里只给 `inherit`,让它在抽屉之外(万一将来复用)也有个说得过去的落点。 */
@@ -5165,7 +5165,7 @@ label.ea__pick {
    `.taskcheck`(样式在文件靠后的那一节,组件是 ui-shared 的 `TaskCheck`)。这儿曾经给它
    一套自己的画法:没有圈、就一个裸的文本 ✓ —— 于是同一个动作在两处长成两个形状。
    要调它请去改 `.taskcheck`,两处会一起变;只有这块玻璃卡的**颜色**在
-   `.butler-drawer .taskcheck` 里单独覆盖(恒浅,不跟应用主题走)。 */
+   `.butler-drawer .taskcheck` 里单独覆盖(自带明暗,不吃全局主题色)。 */
 /* 行内动作(▶开始 / →明天)—— 悬停才出现。
    ⚠️ 藏用 `display:none` 而不是 `opacity:0`:后者**位置恒占**,于是没在悬停的那些行右边也白留着
    两枚键的宽度 —— 在这块窄浮层里那是整整一段被浪费的横向空间(用户 2026-08-05 看图指出)。
@@ -5267,7 +5267,7 @@ label.ea__pick {
 }
 /* 来源图标(与待办清单行的 `.tv-src` 同一枚组件、同一个位置:完成键之后、标题之前)。
    写死 16px 而不是靠内容撑 —— 四枚图标墨量不同,不定宽的话标题左缘会一行一个位置。
-   ⚠️ 颜色走 class 而不是内联:抽屉那块玻璃卡恒浅,见下面 .butler-drawer 那条覆盖。 */
+   ⚠️ 颜色走 class 而不是内联:抽屉那块玻璃卡自带明暗,见下面 .butler-drawer 那条覆盖。 */
 .butler__today-src {
   flex: none;
   width: 16px;
@@ -5291,7 +5291,7 @@ label.ea__pick {
   /* ⚠️ 这条 `var(--panel-alt, …)` 的 fallback 是**死代码**:`--panel-alt` 在 :root 是全局
      定义的(浅 #fafbfc / 深 #232631),fallback 永远轮不到。别把它当"抽屉里会退回浅底"的
      兜底 —— 2026-09-04 那个「深靛底压近黑字、一个字读不出」的 bug 就是这么来的:抽屉是
-     **恒浅**玻璃 + 写死深墨,而这里给了它一块跟着应用主题翻的深底,实测 **1.20 : 1**。
+     **自带明暗**玻璃 + 写死深墨,而这里给了它一块跟着应用主题翻的深底,实测 **1.20 : 1**。
      抽屉里的正解在文件末尾那张「内部元素只用半透明白填充」表(搜 `.butler-drawer .butler__tool,`)
      —— `.butler__tool` / `.butler-brief` / `.butler-avatar-opt` 同样写着这个死 fallback,
      它们没出事**只**因为都在那张表里,这一张当时漏登记了。留字面值在这儿是给
@@ -5412,7 +5412,7 @@ label.ea__pick {
   --acts-w: 132px;
 }
 /* 空正文 / 发送中:药丸不能还长得像能点。`--muted` 已经很淡,再压透明度而不是换更浅的色,
-   免得在恒浅玻璃(抽屉)和应用主题两套底色下各调一次。 */
+   免得在自带明暗的玻璃(抽屉)和应用主题两套底色下各调一次。 */
 .butler__cardact:disabled {
   opacity: 0.45;
   cursor: default;
@@ -5457,7 +5457,7 @@ label.ea__pick {
 .reply__answered {
   color: var(--warn);
 }
-/* 抽屉那块玻璃**恒浅**(不跟应用主题走),而深色档的 `--warn` 是提亮过的浅金 —— 压在浅底上
+/* 抽屉那块玻璃**自带明暗**(不吃全局主题色),而深色档的 `--warn` 是提亮过的浅金 —— 压在浅底上
    会发虚。所以这里写死浅色档那支(同抽屉里其它按玻璃卡定稿处理颜色的地方)。 */
 .butler-drawer .reply__answered {
   color: var(--butler-answered-ink);
@@ -14986,8 +14986,8 @@ button.mg-item:hover {
   position: relative;
   z-index: 1;
 }
-/* ⚠️ 秘书抽屉里必须把它换回 currentColor 派生。抽屉是一张**自带字色的恒浅玻璃卡**
-   (`.butler-drawer { color: #221f33 }`)、不跟应用主题走 —— 而暗色主题下 `--accent` 是
+/* ⚠️ 秘书抽屉里必须把它换回 currentColor 派生。抽屉是一张**自带明暗、自带字色的玻璃卡**
+   (`.butler-drawer` 的 `--butler-ink`)、不吃全局主题色 —— 而暗色主题下 `--accent` 是
    #8f79f2,压在这块浅玻璃上只剩约 2.5:1,那颗点会发虚。
    ⚠️ 两条都要写全(正文 + 工具),不能只覆盖一条:`.butler-drawer .tl__node` 是 (0,3,0),
    会连 `.tl--tool > .tl__node`(0,2,0)那颗一起吃掉 —— 早年就是这么踩过一次。 */
@@ -15012,7 +15012,7 @@ button.mg-item:hover {
    (err/warn/thinking.is-running 是 (0,3,0) 且写在 :10769 之后,靠源码顺序压得回来,没事;
     `.tl--thinking` 那条 78% 被吃成 85% 是刻意不管的——差 7% 看不出来,而"秘书说的话"在
     抽屉里本来就该按正文那一档读。)
-   ⚠️ 这里填 `transparent` 而**不是**主体那条的 `var(--bg)`:抽屉是恒浅玻璃、不跟应用主题走,
+   ⚠️ 这里填 `transparent` 而**不是**主体那条的 `var(--bg)`:抽屉是自带明暗的玻璃、不吃全局主题色,
       暗色主题下 --bg 是 #2e3138,填进去又是一颗深实心点 —— 跟这条要修的毛病同源。
       描边同理走 currentColor 派生而不用 --border(暗色档 #2e3138 会在浅玻璃上画一道黑圈)。
    ⚠️ 环的粗细走 `--bw` 而不是字面 1px:§10 的 skin 泄漏审计按「属性值是不是 var()」判,
@@ -24006,8 +24006,8 @@ html[data-theme='dark'] .uzd {
      flex 计算,行高和左右间距都得跟着调,而这枚键的邻居(来源图标/图章)全按 16 排的;
    * **完成态不填满** —— 圈与勾都转 --tc-ok,只有线是绿的。旧版整块填绿 + 白勾,用户那栏
      「已完成 40」展开就是四十块饱和绿油漆,重量压过标题本身;已完成的事该退到背景里去;
-   * **颜色一律走 --tc-* 三个局部变量,不直接吃主题 token** —— 秘书那块玻璃卡是恒浅的、
-     不跟应用主题走,那边靠 `.butler-drawer .taskcheck` 把这三个变量换成写死的浅色值
+   * **颜色一律走 --tc-* 三个局部变量,不直接吃主题 token** —— 秘书那块玻璃卡是自带明暗的、
+     不吃全局主题色,那边靠 `.butler-drawer .taskcheck` 把这三个变量换成 `--butler-check-*`
      (深色主题下 --accent/--ok 都是为深底提亮过的,压在浅玻璃上会发虚)。 */
 .taskcheck {
   /* 圈的灰:--border 是画**分隔线**那一档,细线控件吃它就读作"浅、没画完" —— 往 --muted
@@ -24975,8 +24975,8 @@ html[data-theme='dark'] .uzd {
   /* 圆角定稿值。边光(::after)按 var(--butler-r) 推自己的半径,所以只改这一处。 */
   --butler-r: 14px;
   /* ⚠️ 中性填充在这块玻璃上**必须重指一次**,不能吃 :root 那两档。
-     :root 的 --fill-1/--hover 是从 --text 派生的,而这块玻璃**不跟应用主题走**
-     (底色恒为浅灰 rgba(222,227,227,.8)、字色恒为近黑 #16151c,见下面那两张字色表)。
+     :root 的 --fill-1/--hover 是从 --text 派生的,而这块玻璃**不吃全局主题色**
+     (底色和字色是它自己的 `--butler-glass` / `--butler-ink`,见下面那两张字色表;深色那套在本节末尾)。
      暗色主题下 --text 是 #e6e8ec ⇒ 派生出来的是"白上加白",6 张卡片等于又没有底色了 ——
      和修之前的症状一模一样,只是原因换了一个。所以这里按玻璃自己的字色 #16151c 重派生。 */
   --fill-1: rgba(22, 21, 28, 0.055);
@@ -25028,6 +25028,10 @@ html[data-theme='dark'] .uzd {
      `.butler__tool-dot` 的背景色(:2580),当字色只有 2.91。取浅色档 `--ok` 的字面值。
      唯一消费者是「会议室已签到」那枚图章(见下面 `.butler__today-signed`)。 */
   --butler-status-ok-ink: #157347;
+  /* 完成键(.taskcheck)的圈、悬停、打勾 */
+  --butler-check-line: #c9ccd2;
+  --butler-check-hi: #6247c9;
+  --butler-check-ok: #157347;
   --butler-shell-shadow: 0 26px 70px -26px rgba(22, 18, 48, 0.42), 0 8px 22px -12px rgba(22, 18, 48, 0.2),
     inset 0 1px 0 rgba(255, 255, 255, 0.7);
   --butler-glass-legacy-dark: rgba(48, 46, 60, 0.52);
@@ -25154,7 +25158,7 @@ html[data-theme='dark'] .uzd {
      ③ 卡外泛光 `0 0 30px -12px rgba(159,123,255,.6)` —— 就是刚删掉的这条。 */
 
 /* 文字:浅色玻璃(Spotlight 那种)上用近黑深字 —— 深字压浅玻璃,对比最干净。
-   注意:这套色是跟着"玻璃的明暗"走的,不是跟着应用主题走;玻璃若改深色,这里要整体翻浅。 */
+   注意:这套色是跟着"玻璃的明暗"走的,用的都是 `--butler-*`;深色档在文件靠后「默认皮的夜色」那一段。 */
 .butler-drawer,
 .butler-drawer .butler-drawer__id b,
 .butler-drawer .butler-brief__hi,
@@ -25198,7 +25202,7 @@ html[data-theme='dark'] .uzd {
 .butler-drawer .butler__attn-act,
 .butler-drawer .butler__taskcard-undo,
 /* 2026-09-04 第二批补登记 —— 和 `.butler-brief__meta` 是同一条 ⚠️ 的第 2~7 次发作。
-   这六处都吃全局 `--muted`,深色主题下是 #9aa0aa(为深底提亮过的浅灰),压在这块恒浅玻璃上
+   这六处都吃全局 `--muted`,深色主题下是 #9aa0aa(为深底提亮过的浅灰),压在这块自带明暗的玻璃上
    实测 **1.35 : 1**(浅色主题下 #6b7280 是 3.88,一样不合规)。它们全都在抽屉的时间线里:
      `.butler__boundary`      「—— 新会话 ——」那条分隔注记
      `.butler__msg--pending`  「秘书正在…」那条占位消息
@@ -25223,12 +25227,12 @@ html[data-theme='dark'] .uzd {
 }
 /* `.butler__msg-att`(附件名药丸)的字色在上面那张表登记过了,底色漏了 ——
    基规则是 `color-mix(in srgb, var(--text) 8%, transparent)`,`--text` 两态,深色主题下
-   #e6e8ec 混进去,药丸底在这块恒浅玻璃上会泛白发灰。换成 drawer 本地的 --butler-ink-wash
+   #e6e8ec 混进去,药丸底在这块自带明暗的玻璃上会泛白发灰。换成 drawer 本地的 --butler-ink-wash
    (chip/输入框同一支底色,权重相近)。 */
 .butler-drawer .butler__msg-att {
   background: var(--butler-ink-wash);
 }
-/* 悬停时提到主字色 —— 同样写死浅色档:`--text` 在深色主题下是浅色,压在这块**恒浅**的玻璃上
+/* 悬停时提到主字色 —— 同样写死浅色档:`--text` 在深色主题下是浅色,压在这块**自带明暗**的玻璃上
    等于把字擦掉。(新加动作按钮时务必也来这张表登记,不然深色主题下它就是隐形的。) */
 .butler-drawer .butler__attn-act:hover:not(:disabled) {
   color: var(--butler-ink);
@@ -25238,8 +25242,8 @@ html[data-theme='dark'] .uzd {
 .butler-drawer .butler__taskcard-title {
   color: var(--butler-ink);
 }
-/* 抽屉里的彩色图标同理要写死:深色主题的 --info 是提亮过的 #3f8cff,压在这块**恒浅**的玻璃上
-   会发虚(这块玻璃的明暗不跟应用主题走)。取浅色档那支蓝。 */
+/* 抽屉里的彩色图标同理要写死:深色主题的 --info 是提亮过的 #3f8cff,压在这块**自带明暗**的玻璃上
+   会发虚(这块玻璃的明暗由它自己的 `--butler-*` 定)。取浅色档那支蓝。 */
 /* 来源图标的三档色。基础档(手工)在前、色档在后 —— 靠特异性也能赢,但按"一般→特殊"排,
    读的人不用去数 class。灰取这块玻璃的次要字色,不是应用的冷灰 --muted。 */
 .butler-drawer .butler__today-src {
@@ -25248,7 +25252,7 @@ html[data-theme='dark'] .uzd {
 .butler-drawer .butler__today-src.is-info {
   color: var(--butler-status-info);
 }
-/* 已签到那枚图章同理写死浅色档的绿(深色主题的 --ok 是提亮过的 #4ade80,压在这块恒浅玻璃上
+/* 已签到那枚图章同理写死浅色档的绿(深色主题的 --ok 是提亮过的 #4ade80,压在这块自带明暗的玻璃上
    会发虚)—— 值就是浅色主题里的 --ok。 */
 .butler-drawer .butler__today-signed {
   /* ⚠️ 2026-09-04 改:这里原本写的是 `var(--ok)` —— 而上面那句注释说的是「写死浅色档的绿」。
@@ -25267,15 +25271,15 @@ html[data-theme='dark'] .uzd {
   color: var(--butler-status-gold-ink);
 }
 /* 完成键的三档色 —— 同理写死。圈的灰取这块玻璃的线色(不是应用的冷灰),紫和绿都取浅色档:
-   深色主题下 --accent 是 #8f79f2、--ok 是 #4ade80,两个都是为深底提亮过的,压在这块**恒浅**
+   深色主题下 --accent 是 #8f79f2、--ok 是 #4ade80,两个都是为深底提亮过的,压在这块**自带明暗**
    的玻璃上会发虚。形状/尺寸不在这儿改,那是共用的 `.taskcheck` 的事。 */
 .butler-drawer .taskcheck {
-  --tc-line: #c9ccd2;
-  --tc-hi: #6247c9;
-  --tc-ok: #157347;
+  --tc-line: var(--butler-check-line);
+  --tc-hi: var(--butler-check-hi);
+  --tc-ok: var(--butler-check-ok);
 }
 /* 抽屉里「用颜色表状态」的那一批字/图标 —— 和上面几张表同一条理由,只是它们吃的不是 --muted
-   而是 --accent / --err。深色主题下这两支都被为深底提亮过(#8f79f2 / #ff8a80),压在这块**恒浅**
+   而是 --accent / --err。深色主题下这两支都被为深底提亮过(#8f79f2 / #ff8a80),压在这块**自带明暗**
    玻璃上实测 **1.74** 和 **1.17** —— 比灰那一档更糟,因为它们本来是"要靠颜色读出状态"的。
    ⚠️ 三处 `:hover` 单独写:基态已经登记在上面那张 --ink-soft 表里(特指度 2),而
       `.butler__today-act:hover`(:4341)也是 2 且**排在表前面** ⇒ 表赢 ⇒ 悬停在抽屉里
@@ -25394,7 +25398,7 @@ html[data-theme='dark'] .uzd {
 .butler-drawer .butler__tool,
 .butler-drawer .surface,
 /* 2026-09-04 补登记:待办领域卡(她动过清单时时间线上出现的那张)。用户截图报的就是它 ——
-   `.butler__taskcard` 的基规则给了 `var(--panel-alt)`,深色主题下是 #232631,压着这块恒浅
+   `.butler__taskcard` 的基规则给了 `var(--panel-alt)`,深色主题下是 #232631,压着这块自带明暗
    玻璃写死的 --butler-ink(#16151c)只有 **1.20 : 1**,整张卡是一块深靛色的空白。
    ⚠️ 它必须连 `border: none` 一起吃 —— 那条 `var(--bw) solid var(--border)` 在深色主题下
       是 #2e3138,一圈硬黑边围着浅玻璃,正是本段开头「不描边」要避免的方框套方框。 */
@@ -25488,7 +25492,7 @@ html[data-theme='dark'] .uzd {
   border-radius: 12px;
   /* ⚠️⚠️ 2026-09-04 补:**你打进去的字**原先一处都没登记 —— 抽屉里唯一给它上色的规则是
      `.settings__input { color: var(--text) }`(:1453,特指度 1),而 `--text` 是两态的:
-     深色主题下 #e6e8ec 压在这块恒浅玻璃 + `--butler-ink-wash` 上约 **1.03 : 1**。
+     深色主题下 #e6e8ec 压在这块自带明暗的玻璃 + `--butler-ink-wash` 上约 **1.03 : 1**。
      铁证是它的 `::placeholder` **登记了**(下面那条,`--butler-ink-faint` 近黑)——占位符是
      深的、正文是浅的,这种不对称只可能是"登记表漏了一行",不可能是设计。
      ⚠️ 必须写在这条(3 个类的那张表)而不是文件末尾那张 --butler-ink 表里:
@@ -25607,6 +25611,126 @@ html[data-theme='dark'] .uzd {
   --butler-shadow: var(--butler-edge), /* ⑤ 内侧极淡描白:让四边不至于"糊"进背景 */ inset 0 0 0 1px rgba(255, 255, 255, 0.35);
   box-shadow: var(--butler-shadow);
 }
+
+/* ── 默认皮的夜色:应用是深色时,这块玻璃也是深的 ──
+   ⚠️ 限定 `[data-skin='selena']`:插件皮各自写夜篇,这里不限定的话,它们没写到的变量会漏进这套值。
+   ⚠️ 两块双写,值必须逐字一致(styles.lint.test.ts 的 T2 守着),理由同 :root 那两块调色板。
+   没列在这里的变量(接缝、流光、用户气泡、头像光晕)两态同值。 */
+@media (prefers-color-scheme: dark) {
+  :root[data-skin='selena']:not([data-theme='light']) .butler-drawer {
+    --fill-1: rgba(230, 232, 236, 0.06);
+    --hover: rgba(230, 232, 236, 0.1);
+    --border-soft: rgba(230, 232, 236, 0.11);
+    --butler-status-ok: #46b877;
+    --butler-status-danger: #e8646e;
+    --butler-status-warn: #e6c37a;
+    --butler-status-warn-tint: rgba(230, 195, 122, 0.12);
+    --butler-status-danger-tint: rgba(255, 138, 128, 0.12);
+    --butler-status-info: #6ba6ff;
+    --butler-status-gold: #d9b061;
+    --butler-status-gold-ink: #e8c274;
+    --butler-status-danger-ink: #ff8a80;
+    --butler-status-ok-ink: #4ade80;
+    --butler-slate-ink: #e6e8ec;
+    --butler-slate-ink-soft: rgba(230, 232, 236, 0.68);
+    --butler-slate-ink-faint: rgba(230, 232, 236, 0.46);
+    --butler-avatar-sheen: radial-gradient(120% 120% at 30% 20%, rgba(255, 255, 255, 0.35), rgba(143, 121, 242, 0.4));
+    --butler-avatar-ink: #c4b2ff;
+    --butler-avatar-tint: rgba(143, 121, 242, 0.2);
+    --butler-accent-deep: #b3a3ff;
+    --butler-id-ink: rgba(196, 178, 255, 0.78);
+    --butler-input-glass: rgba(255, 255, 255, 0.06);
+    --butler-input-border: rgba(230, 232, 236, 0.13);
+    --butler-input-shine: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+    --butler-cta-hover-bg: rgba(143, 121, 242, 0.2);
+    --butler-cta-hover-ink: #e6e8ec;
+    --butler-dot-ink: #c4b2ff;
+    --butler-headerbtn-bg: rgba(255, 255, 255, 0.08);
+    --butler-headerbtn-border: rgba(230, 232, 236, 0.12);
+    --butler-headerbtn-ink: #e6e8ec;
+    --butler-headerbtn-hover-bg: rgba(255, 255, 255, 0.15);
+    --butler-sheet-bg: rgba(255, 255, 255, 0.04);
+    --butler-sheet-shadow: 0 -8px 24px rgba(0, 0, 0, 0.24);
+    --butler-badge-attn-ink: #e6c37a;
+    --butler-attn-mr-border: rgba(143, 121, 242, 0.65);
+    --butler-attn-mr-tint: rgba(143, 121, 242, 0.09);
+    --butler-ink-border: rgba(230, 232, 236, 0.28);
+    --butler-ink-tint: rgba(230, 232, 236, 0.04);
+    --butler-sh-ink: rgba(0, 0, 0, 0.35);
+    --butler-answered-ink: #e6c37a;
+    --butler-glass: rgba(37, 38, 46, 0.86);
+    --butler-ink: #e6e8ec;
+    --butler-ink-soft: rgba(230, 232, 236, 0.7);
+    --butler-ink-faint: rgba(230, 232, 236, 0.46);
+    --butler-ink-wash: rgba(230, 232, 236, 0.07);
+    --butler-ink-wash-strong: rgba(230, 232, 236, 0.13);
+    --butler-head-glow: linear-gradient(180deg, rgba(143, 121, 242, 0.13), rgba(143, 121, 242, 0));
+    --butler-edge: 0 24px 60px -20px rgba(0, 0, 0, 0.6), 0 4px 14px -8px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.5),
+      inset 0 1px 0 rgba(255, 255, 255, 0.12);
+    --butler-shadow: var(--butler-edge), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+    --butler-check-line: #5b606b;
+    --butler-check-hi: #a493ff;
+    --butler-check-ok: #4ade80;
+  }
+}
+:root[data-skin='selena'][data-theme='dark'] .butler-drawer {
+  --fill-1: rgba(230, 232, 236, 0.06);
+  --hover: rgba(230, 232, 236, 0.1);
+  --border-soft: rgba(230, 232, 236, 0.11);
+  --butler-status-ok: #46b877;
+  --butler-status-danger: #e8646e;
+  --butler-status-warn: #e6c37a;
+  --butler-status-warn-tint: rgba(230, 195, 122, 0.12);
+  --butler-status-danger-tint: rgba(255, 138, 128, 0.12);
+  --butler-status-info: #6ba6ff;
+  --butler-status-gold: #d9b061;
+  --butler-status-gold-ink: #e8c274;
+  --butler-status-danger-ink: #ff8a80;
+  --butler-status-ok-ink: #4ade80;
+  --butler-slate-ink: #e6e8ec;
+  --butler-slate-ink-soft: rgba(230, 232, 236, 0.68);
+  --butler-slate-ink-faint: rgba(230, 232, 236, 0.46);
+  --butler-avatar-sheen: radial-gradient(120% 120% at 30% 20%, rgba(255, 255, 255, 0.35), rgba(143, 121, 242, 0.4));
+  --butler-avatar-ink: #c4b2ff;
+  --butler-avatar-tint: rgba(143, 121, 242, 0.2);
+  --butler-accent-deep: #b3a3ff;
+  --butler-id-ink: rgba(196, 178, 255, 0.78);
+  --butler-input-glass: rgba(255, 255, 255, 0.06);
+  --butler-input-border: rgba(230, 232, 236, 0.13);
+  --butler-input-shine: inset 0 1px 0 rgba(255, 255, 255, 0.05);
+  --butler-cta-hover-bg: rgba(143, 121, 242, 0.2);
+  --butler-cta-hover-ink: #e6e8ec;
+  --butler-dot-ink: #c4b2ff;
+  --butler-headerbtn-bg: rgba(255, 255, 255, 0.08);
+  --butler-headerbtn-border: rgba(230, 232, 236, 0.12);
+  --butler-headerbtn-ink: #e6e8ec;
+  --butler-headerbtn-hover-bg: rgba(255, 255, 255, 0.15);
+  --butler-sheet-bg: rgba(255, 255, 255, 0.04);
+  --butler-sheet-shadow: 0 -8px 24px rgba(0, 0, 0, 0.24);
+  --butler-badge-attn-ink: #e6c37a;
+  --butler-attn-mr-border: rgba(143, 121, 242, 0.65);
+  --butler-attn-mr-tint: rgba(143, 121, 242, 0.09);
+  --butler-ink-border: rgba(230, 232, 236, 0.28);
+  --butler-ink-tint: rgba(230, 232, 236, 0.04);
+  --butler-sh-ink: rgba(0, 0, 0, 0.35);
+  --butler-answered-ink: #e6c37a;
+  --butler-glass: rgba(37, 38, 46, 0.86);
+  --butler-ink: #e6e8ec;
+  --butler-ink-soft: rgba(230, 232, 236, 0.7);
+  --butler-ink-faint: rgba(230, 232, 236, 0.46);
+  --butler-ink-wash: rgba(230, 232, 236, 0.07);
+  --butler-ink-wash-strong: rgba(230, 232, 236, 0.13);
+  --butler-head-glow: linear-gradient(180deg, rgba(143, 121, 242, 0.13), rgba(143, 121, 242, 0));
+  --butler-edge: 0 24px 60px -20px rgba(0, 0, 0, 0.6), 0 4px 14px -8px rgba(0, 0, 0, 0.4), 0 0 0 0.5px rgba(0, 0, 0, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --butler-shadow: var(--butler-edge), inset 0 0 0 1px rgba(255, 255, 255, 0.07);
+  --butler-check-line: #5b606b;
+  --butler-check-hi: #a493ff;
+  --butler-check-ok: #4ade80;
+}
+/* 助理说的话里的链接和引用,原来吃应用的 --accent / --muted,压在玻璃上偏淡 */
+:root[data-skin='selena'] .butler-drawer .markdown-body a { color: var(--butler-accent-deep); }
+:root[data-skin='selena'] .butler-drawer .markdown-body blockquote { color: var(--butler-ink-soft); }
 
 /* ═══════════════════════════════════════════════════════════════════════════
    秘书抽屉 · 看板/对话 分域 —— 靠一枚节头,不靠线

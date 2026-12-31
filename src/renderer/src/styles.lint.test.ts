@@ -418,6 +418,12 @@ describe('styles.css · 双写一致(T2)', () => {
     const forced = blockAfter(":root[data-platform='darwin'][data-theme='dark']")
     expect(forced).toBe(media)
   })
+
+  it('默认皮的两块助理夜色逐字一致', () => {
+    const media = blockAfter(":root[data-skin='selena']:not([data-theme='light']) .butler-drawer")
+    const forced = blockAfter(":root[data-skin='selena'][data-theme='dark'] .butler-drawer")
+    expect(forced).toBe(media)
+  })
 })
 
 // ── T5:同一个规则块里的重名声明 ───────────────────────────────────────────────

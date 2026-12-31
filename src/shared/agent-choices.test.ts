@@ -216,7 +216,7 @@ describe('fallbackModelsFor — 会话还没起来时该看哪张单子(2026-08-
     // 那四行是 Claude 的,别的引擎只给「默认」。
     expect(fallbackModelsFor(null, 'codex').map((m) => m.id)).toEqual([''])
     // 这一行所有引擎共用,说明里不能点名某一个(Codex 对话里写过「由 Claude Code 自己决定」)。
-    expect(DEFAULT_MODEL_ROW.desc).not.toMatch(/Claude|Codex|Cursor/)
+    expect(DEFAULT_MODEL_ROW.desc).not.toMatch(/Claude|Codex|Grok Build/)
     expect(modelListFor({ ...subscription, protocol: 'openai' }, null, 'codex').map((m) => m.id)).toEqual([''])
   })
 

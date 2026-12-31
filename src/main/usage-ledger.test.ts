@@ -999,7 +999,7 @@ describe('computeUsageDetail(cursor)', () => {
     expect(again.projects.map((p) => [p.label, p.input])).toEqual([['我的项目', 1000], ['未记录目录', 5]])
   })
 
-  it('认得的模型照官方单价算,Cursor 自己的模型说价格未知,不估', async () => {
+  it('认得的模型照官方单价算,Grok Build 自己的模型说价格未知,不估', async () => {
     write('agent-a', '/p', log('gpt-6-sol', 1000))
     write('agent-b', '/p', log('composer-2', 1000))
     const by = new Map((await computeUsageDetail('cursor', base)).models.map((m) => [m.key, m]))
@@ -1007,7 +1007,7 @@ describe('computeUsageDetail(cursor)', () => {
     expect(by.get('composer-2')).toMatchObject({ usd: 0, unpricedRequests: 1 })
   })
 
-  it('一份日志都没有:说清读的是哪儿;没登记过 Cursor 的机器不去问', async () => {
+  it('一份日志都没有:说清读的是哪儿;没登记过 Grok Build 的机器不去问', async () => {
     registered = [{ id: 'v', name: 'vm', kind: 'workspace', dir: '/home/selena/work/dune' }]
     remoteOf = () => 'colima'
     const d = await computeUsageDetail('cursor', base)
@@ -1016,12 +1016,12 @@ describe('computeUsageDetail(cursor)', () => {
     expect(asked).toEqual([])
   })
 
-  it('★ VM 上登记过 Cursor 就去问一次,问的是 usage.scanCursor', async () => {
+  it('★ VM 上登记过 Grok Build 就去问一次,问的是 usage.scanCursor', async () => {
     const vm = 'cu-vm'
     // 引擎表还没翻开时登记不了;这里要验的是登记之后。
     const real = { ...ENGINES.cursor }
     Object.assign(ENGINES.cursor, { implemented: true, remote: true })
-    expect(hs.createHarness({ id: vm, name: 'VM 上的 Cursor', runtime: 'cursor', location: 'remote', transport: { ...hs.harnessRecord('colima')!.transport! } })).toMatchObject({ ok: true })
+    expect(hs.createHarness({ id: vm, name: 'VM 上的 Grok Build', runtime: 'cursor', location: 'remote', transport: { ...hs.harnessRecord('colima')!.transport! } })).toMatchObject({ ok: true })
     try {
       const dir = '/home/selena/work/dune'
       registered = [{ id: 'd', name: '沙丘', kind: 'opened', dir, harnessId: vm }]

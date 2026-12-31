@@ -3,7 +3,7 @@ import { CURSOR_FALLBACK_MODEL, cursorModelChoices, cursorModelRef, defaultCurso
 
 const m = (id: string, values?: string[]) => ({ id, ...(values ? { parameters: [{ id: 'reasoning', values: values.map((value) => ({ value })) }] } : {}) })
 
-describe('Cursor 模型', () => {
+describe('Grok Build 模型', () => {
   it('默认:auto > 最新的 composer(不带后缀)> 第一个 > 保底', () => {
     expect(defaultCursorModel([m('x'), m('auto')])).toBe('auto')
     expect(defaultCursorModel([m('gpt'), m('composer-2'), m('composer-10'), m('composer-10-fast')])).toBe('composer-10')

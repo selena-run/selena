@@ -12,7 +12,7 @@ describe('账号上写着的模型', () => {
     expect(accountSlotModel('cursor', key(), 'main')).toBeUndefined()
   })
 
-  it('★ 别的引擎的账号不认:Codex 的模型名不能发给 Cursor', () => {
+  it('★ 别的引擎的账号不认:Codex 的模型名不能发给 Grok Build', () => {
     const cx = key({ protocol: 'openai', models: { main: 'gpt-6-sol' } })
     expect(accountSlotModel('cursor', cx, 'main')).toBeUndefined()
     expect(accountModelChoices('cursor', cx)).toBeNull()

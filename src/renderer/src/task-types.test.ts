@@ -19,7 +19,7 @@ describe('来源登记表', () => {
   })
 
   it('色档能变成 CSS 颜色 —— 存档名是为了让秘书面板能改挂 class', () => {
-    // 抽屉那块玻璃卡是恒浅的,内联 var(--info) 在深色主题下会发虚,所以它按 `.is-info`
+    // 抽屉那块玻璃卡是自带明暗的,内联 var(--info) 在深色主题下会发虚,所以它按 `.is-info`
     // 自己给一档色。两处各存一份颜色早晚漂移,故颜色的唯一真值是档名。
     expect(sourceTint('info')).toBe('var(--info)')
     expect(sourceTint('brand-gold')).toBe('var(--brand-gold)')

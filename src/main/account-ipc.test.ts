@@ -348,8 +348,8 @@ describe('account:refresh-model-catalog(§3.2)', () => {
     expect(r.account?.modelCatalog?.items).toEqual([{ id: 'gpt-5.5' }])
   })
 
-  it('★ 没有服务地址的 key 账号(Cursor)→ 拿这份 key 去问引擎;key 不对就把原话带回来,不写 store', async () => {
-    table.push({ id: 'cu', name: 'Cursor key', protocol: 'cursor', kind: 'gateway', models: {} })
+  it('★ 没有服务地址的 key 账号(Grok Build)→ 拿这份 key 去问引擎;key 不对就把原话带回来,不写 store', async () => {
+    table.push({ id: 'cu', name: 'Grok Build key', protocol: 'cursor', kind: 'gateway', models: {} })
     expect(await call('account:refresh-model-catalog', 'cu')).toMatchObject({ ok: false })
     expect(keyAsked).toEqual([])
     tokens = { cu: 'key-1' }

@@ -15,7 +15,7 @@ const started = (callId: string, type: string, args: Record<string, unknown>) =>
 const completed = (callId: string, type: string, args: Record<string, unknown>, value: unknown = {}) => ({ type: 'tool-call-completed', callId, toolCall: { type, args, result: { status: 'success' as const, value } } })
 const DIFF = '--- a/x.ts\n+++ b/x.ts\n@@ -1,1 +1,1 @@\n-旧\n+新\n'
 
-describe('Cursor 会话:一轮', () => {
+describe('Grok Build 会话:一轮', () => {
   it('新开 → 说话 → 正文、用量、空闲都到,id 是自己起的', async () => {
     r = rig({
       script: (t) => {
@@ -88,7 +88,7 @@ describe('Cursor 会话:一轮', () => {
   })
 })
 
-describe('Cursor 会话:审批', () => {
+describe('Grok Build 会话:审批', () => {
   it('批了就做,拒了把理由告诉引擎,卡片标成失败', async () => {
     const got: unknown[] = []
     r = rig({
@@ -206,7 +206,7 @@ describe('Cursor 会话:审批', () => {
   })
 })
 
-describe('Cursor 会话:停止、插话、续接', () => {
+describe('Grok Build 会话:停止、插话、续接', () => {
   it('停止:引擎那轮停下,挂着的审批立即有结论', async () => {
     let verdict: unknown
     r = rig({
@@ -336,7 +336,7 @@ describe('Cursor 会话:停止、插话、续接', () => {
   })
 })
 
-describe('Cursor 会话:系统提示、出错、压缩', () => {
+describe('Grok Build 会话:系统提示、出错、压缩', () => {
   it('账号没开通系统提示:不带它重开,说明放在这句话前面;下一段不再撞', async () => {
     r = rig({ sendError: (_m, opts) => (opts['systemPrompt'] ? new Error('Custom system prompt is not enabled for this account.') : null) })
     const s = r.open({}, { systemAppend: '你在 Selena 里' })

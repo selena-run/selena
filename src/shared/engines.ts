@@ -100,15 +100,17 @@ export const ENGINES: Readonly<Record<HarnessRuntime, EngineInfo>> = {
     modes: SIMULATED_MODES
   },
   cursor: {
+    // 产品已改名 Grok Build(原 Cursor),显示名跟着改。官方保留了 @cursor/sdk、CURSOR_API_KEY、.cursor/ 这些名字,
+    // 所以 runtime 值、目录名和代码里的标识也不改(runtime 会存盘,改了旧记录就认不出来)。
     runtime: 'cursor',
-    label: 'Cursor',
+    label: 'Grok Build',
     family: 'cursor-sdk',
     implemented: false, // 代码接完了,真账号测过再翻 true
     selfInstall: true,
     remote: false,
     accountProtocols: ['cursor'],
     ownLogin: true,
-    loginService: 'Cursor',
+    loginService: 'Grok Build',
     modes: SIMULATED_MODES
   }
 }

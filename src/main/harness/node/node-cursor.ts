@@ -110,7 +110,7 @@ export function nodeCursorStore(): CursorStore {
 
 const keyOf = (config: Pick<SessionConfig, 'gatewayAccount'>): string | undefined => {
   if (!config.gatewayAccount) return undefined
-  if (!config.gatewayAccount.token) throw new Error('这个 Cursor 账号还没填 API key,去「设置 → 模型 → 引擎和账号」里点它的「编辑」。')
+  if (!config.gatewayAccount.token) throw new Error('这个 Grok Build 账号还没填 API key,去「设置 → 模型 → 引擎和账号」里点它的「编辑」。')
   return config.gatewayAccount.token
 }
 

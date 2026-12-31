@@ -40,8 +40,8 @@ beforeEach(() => {
   key = undefined
 })
 
-describe('秘书的 Cursor 会话', () => {
-  it('系统提示、MCP、会话配置接上;不读用户 / 项目的 Cursor 配置', () => {
+describe('秘书的 Grok Build 会话', () => {
+  it('系统提示、MCP、会话配置接上;不读用户 / 项目的 Grok Build 配置', () => {
     open()
     expect(made[0].config).toEqual(config)
     expect(made[0].deps).toMatchObject({ engine: 'ENGINE', systemAppend: 'PROMPT /ud /home/u', mcp: { cwd: '/ud' }, settings: { sources: [] } })

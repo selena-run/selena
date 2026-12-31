@@ -84,12 +84,12 @@ describe('按 config.runtime 分发', () => {
     expect(box.calls).toEqual(['codex'])
   })
 
-  it('★ cursor ⇒ 走 Cursor 那套,不碰 Claude 的登录', () => {
+  it('★ cursor ⇒ 走 Grok Build 那套,不碰 Claude 的登录', () => {
     expect(open({ runtime: 'cursor' })).toEqual({ from: 'cursor' })
     expect(box.calls).toEqual(['cursor'])
   })
 
-  it('★ 开哪种会话都先登记 Cursor 的会话库:不登记,拿它的对话去别的引擎续接就认不出来', () => {
+  it('★ 开哪种会话都先登记 Grok Build 的会话库:不登记,拿它的对话去别的引擎续接就认不出来', () => {
     open({ runtime: 'codex' })
     expect(box.stores).toBe(1)
   })

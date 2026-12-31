@@ -364,13 +364,16 @@ describe('createWriter 的 rebase — 别把对方的写整份盖掉', () => {
   })
 
   it('**写失败不再静默丢掉**:去抖路径下会自己再试一次', async () => {
-    const w = createWriter(p, () => ({ v: ' 要落盘的' }), { debounceMs: 20 })
+    // 等第一次失败真的发生就撤障碍,别按钟点猜:总共只写 3 次,机器一卡重试先用完,就等不到它自己救回来了
+    const failed = vi.fn()
+    setStoreErrorReporter(failed)
+    const w = createWriter(p, () => ({ v: ' 要落盘的' }), { debounceMs: 100 })
     mkdirSync(tmpPathFor(p()), { recursive: true }) // 让第一次写必失败
     w.schedule()
-    await new Promise((r) => setTimeout(r, 60))
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 5000, interval: 5 })
     expect(existsSync(p())).toBe(false) // 第一次确实失败了
     rmSync(tmpPathFor(p()), { recursive: true, force: true }) // 障碍消失(瞬时失败的样子)
-    await new Promise((r) => setTimeout(r, 120))
+    await vi.waitFor(() => expect(existsSync(p())).toBe(true), { timeout: 5000, interval: 5 })
     expect(JSON.parse(readFileSync(p(), 'utf8'))).toEqual({ v: ' 要落盘的' }) // ← 重试把它救回来了
   })
 
@@ -408,6 +411,8 @@ describe('createWriter 的 rebase — 别把对方的写整份盖掉', () => {
   // 于是一次失败的写会把「盘上根本没有的内容」记成祖先,下一轮合并看到"祖先里有、盘上没有",
   // 判定就是**「对方删的」→ 删掉**。用户那边看到的是:建了一条待办,过几秒自己没了。
   it('★ 写失败**不能**推进合并祖先 —— 否则下一轮会把它当"对方删的"抹掉', async () => {
+    const failed = vi.fn()
+    setStoreErrorReporter(failed)
     let ancestor: unknown = null
     const value = { items: ['我的'] }
     const w = createWriter(p, () => value, {
@@ -418,11 +423,11 @@ describe('createWriter 的 rebase — 别把对方的写整份盖掉', () => {
     })
     mkdirSync(tmpPathFor(p()), { recursive: true }) // 这次写必失败
     w.schedule()
-    await new Promise((r) => setTimeout(r, 60))
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 5000, interval: 5 })
     expect(existsSync(p())).toBe(false)
     expect(ancestor).toBeNull() // ← 写没成,祖先一步都不许往前挪
     rmSync(tmpPathFor(p()), { recursive: true, force: true })
-    await new Promise((r) => setTimeout(r, 120))
+    w.flush() // 重试还排着、或者已经用完,都会再写一次
     expect(ancestor).toEqual({ items: ['我的'] }) // 写成了才推进
   })
 

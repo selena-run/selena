@@ -26,7 +26,7 @@ describe('检测', () => {
 describe('登录状态', () => {
   it('认得的三种;混进别的行不碍事;认不出不当成已登录', () => {
     expect(parseCursorLogin('{"status":"logged-out"}\n')).toEqual({ state: 'out' })
-    expect(parseCursorLogin('warn: x\n{"status":"logged-in","email":"a@b.c"}\n')).toEqual({ state: 'in', via: 'Cursor 账号 a@b.c', subscription: true })
+    expect(parseCursorLogin('warn: x\n{"status":"logged-in","email":"a@b.c"}\n')).toEqual({ state: 'in', via: 'Grok Build 账号 a@b.c', subscription: true })
     expect(parseCursorLogin('')).toMatchObject({ state: 'unknown' })
     expect(parseCursorLogin('{"status":"expired"}')).toMatchObject({ state: 'unknown' })
   })

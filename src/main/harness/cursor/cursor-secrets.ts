@@ -63,7 +63,7 @@ export function createCursorSecretGate(opts: CursorSessionSecrets & { runId: str
       const ask = outcome.behavior === 'allow' && outcome.via === 'card' && outcome.card?.behavior === 'allow' && outcome.forceAsk ? opts.sudoPassword : undefined
       const sudo = ask && isLocalSudo(command) ? ask : undefined
       if (names.length === 0 && !sudo) return undefined
-      if (!toolCallId) throw new Error('Cursor 没说这是哪一次命令,密钥和密码送不进去。')
+      if (!toolCallId) throw new Error('Grok Build 没说这是哪一次命令,密钥和密码送不进去。')
 
       let run = command
       if (sudo) {

@@ -51,7 +51,7 @@
 
 | 平台 | 支持情况 |
 |---|---|
-| macOS(Apple Silicon) | 支持 |
+| macOS(Apple Silicon / Intel) | 支持 |
 | Linux(x64 / arm64) | 支持,但没有通知中心小组件和系统手势这类 macOS 专属功能 |
 | Windows | 暂不支持 |
 
@@ -82,11 +82,23 @@ electron-vite 不会替你补下,`npm run dev` 会先检查、缺了就停下并
 
 ## 登录
 
-Selena 不经手你的 Claude 账号密码。两种接入方式:
+Selena 不经手你的账号密码。两个引擎的账号分开配置。
+
+### Claude Code
 
 - **API key 或网关**(推荐):填服务地址和密钥。Anthropic 官方 API key 的服务地址填 `https://api.anthropic.com`;用网关就填网关给的地址。
 - **Claude 订阅**:Selena 给你一条带好路径的 `claude auth login` 命令,你在**自己的终端**里跑完登录,回来点「我已登录,继续」。
   Anthropic 要求第三方应用使用 API key。用订阅登录可能不被允许,账号可能因此受限,请先阅读[当前条款](https://code.claude.com/docs/en/legal-and-compliance)。
+
+### Codex
+
+先安装 OpenAI 的 `codex` 命令行,再在 设置 → 模型 → 引擎和账号 的 Codex 下面添加账号:
+
+- **API key 或网关**:OpenAI 官方 API key 的服务地址填 `https://api.openai.com/v1`;使用网关时,网关需要支持 Responses 接口。
+- **ChatGPT 登录**:使用 `codex` 自带的登录,凭据由 Codex 保存,Selena 不读取。
+  OpenAI 允许本地或开源应用使用这种登录,但不允许用于商业服务或托管服务,详见[官方说明](https://learn.chatgpt.com/docs/app-server)的 Auth endpoints 一节。
+
+OpenAI 只在[支持的国家和地区](https://developers.openai.com/api/docs/supported-countries)提供 API 服务。在列表之外访问,账号可能被封禁或暂停。
 
 ## 插件
 

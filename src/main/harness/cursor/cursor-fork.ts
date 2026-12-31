@@ -71,7 +71,7 @@ function withoutUsage(l: CursorLogLine): CursorLogLine[] {
 }
 
 type Doc = Record<string, unknown>
-const FORMAT = 'Cursor 组件的存储和 Selena 认得的不一样。'
+const FORMAT = 'Grok Build 组件的存储和 Selena 认得的不一样。'
 const TERMINAL = new Set(['finished', 'error', 'cancelled', 'expired'])
 
 export interface CursorForkCopy {
@@ -88,7 +88,7 @@ export async function copyCursorAgent({ from, to, cut, now }: CursorForkCopy): P
   const agent = (await docs(join(from.dir, 'agents.ndjson'))).find((d) => d['agentId'] === from.id)
   const runs = (await docs(join(from.dir, 'runs.ndjson'))).filter((d) => d['agentId'] === from.id)
   const at = runs.find((r) => r['runId'] === cut.run)
-  if (!agent || !at) throw new Error('Cursor 组件自己的记录里没有这一轮。')
+  if (!agent || !at) throw new Error('Grok Build 组件自己的记录里没有这一轮。')
   const turn = at['turnNumber']
   if (typeof turn !== 'number') throw new Error(FORMAT)
   const ref = cut.at === 'start' ? at['startCheckpointRef'] : (at['latestCheckpointRef'] ?? at['startCheckpointRef'])
@@ -96,7 +96,7 @@ export async function copyCursorAgent({ from, to, cut, now }: CursorForkCopy): P
   if (root !== null && typeof root !== 'string') throw new Error(FORMAT)
 
   await mkdir(to.dir, { recursive: true })
-  if (root !== null && !(await copyBlobs(from, to, root))) throw new Error('Cursor 组件自己的记录里找不到那一轮的上下文。')
+  if (root !== null && !(await copyBlobs(from, to, root))) throw new Error('Grok Build 组件自己的记录里找不到那一轮的上下文。')
   const kept = runs
     .filter((r) => typeof r['turnNumber'] === 'number' && (cut.at === 'start' ? r['turnNumber'] < turn : r['turnNumber'] <= turn))
     .map((r) => ({ ...r, agentId: to.id, ...(TERMINAL.has(String(r['status'])) ? {} : { status: 'cancelled', endedAt: r['endedAt'] ?? now }) }))

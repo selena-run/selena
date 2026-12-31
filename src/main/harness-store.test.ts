@@ -206,7 +206,7 @@ describe('mutator', () => {
 
   it('运行时两道闸:没接上的引擎不让建;远程只许描述表里 remote 的那几个(shared/engines.ts)', async () => {
     const m = await loadModule()
-    const cursorLocal = m.createHarness({ id: 'cu', name: 'Cursor', runtime: 'cursor', location: 'local' })
+    const cursorLocal = m.createHarness({ id: 'cu', name: 'Grok Build', runtime: 'cursor', location: 'local' })
     expect(cursorLocal.ok).toBe(false)
     if (!cursorLocal.ok) expect(cursorLocal.error).toContain('还没接上')
     expect(m.harnessRecord('cu')).toBeUndefined()
@@ -227,10 +227,10 @@ describe('mutator', () => {
       const m = await loadModule()
       const r = m.createHarness({ ...REMOTE, id: 'cu-vm', runtime: 'cursor' })
       expect(r.ok).toBe(false)
-      if (!r.ok) expect(r.error).toBe('Cursor 还不能在远程执行节点上跑,只能就地跑')
+      if (!r.ok) expect(r.error).toBe('Grok Build 还不能在远程执行节点上跑,只能就地跑')
       expect(m.harnessRecord('cu-vm')).toBeUndefined()
       // 对照:同一个 mock 下就地的能建 —— 拒的是「远程」不是「cursor」。
-      expect(m.createHarness({ id: 'cu', name: 'Cursor', runtime: 'cursor', location: 'local' }).ok).toBe(true)
+      expect(m.createHarness({ id: 'cu', name: 'Grok Build', runtime: 'cursor', location: 'local' }).ok).toBe(true)
     } finally {
       vi.doUnmock('../shared/engines')
     }

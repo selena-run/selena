@@ -34,7 +34,7 @@ export const USAGE_SOURCES: Readonly<Record<UsageSource, UsageSourceInfo>> = {
   'claude-code': { label: engineLabel('claude-code'), logs: `${engineLabel('claude-code')} 自己写的会话日志`, vendor: 'Anthropic', rulesFile: 'CLAUDE.md', scope: '本机和各节点的会话日志' },
   codex: { label: engineLabel('codex'), logs: `${engineLabel('codex')} 自己写的会话日志`, vendor: 'OpenAI', rulesFile: 'AGENTS.md', scope: '本机和各节点的会话日志' },
   // Cursor 里能选好几家的模型,它自己的(Auto、Composer)没有对得上 id 的官方单价,显示「价格未知」。
-  cursor: { label: engineLabel('cursor'), logs: 'Selena 记下的 Cursor 会话记录', vendor: '各模型厂商', rulesFile: 'AGENTS.md', scope: '在 Selena 里聊的 Cursor 会话' }
+  cursor: { label: engineLabel('cursor'), logs: 'Selena 记下的 Grok Build 会话记录', vendor: '各模型厂商', rulesFile: 'AGENTS.md', scope: '在 Selena 里聊的 Grok Build 会话' }
 }
 
 export const USAGE_SOURCE_IDS = Object.keys(USAGE_SOURCES) as UsageSource[]

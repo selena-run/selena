@@ -114,7 +114,8 @@ function sandbox() {
   // eips:记下每次调用;-g 那次顺手把显示的文件拷出来,测试就能看「屏上」是哪张。
   // root/eips_slow 在 = 每次多花 1 秒,像真机整屏刷新那样。
   // root/fb0 是帧缓冲;root/eips_picky 在 = 不认拼出来的图(好几块 IDAT):像真机遇到坏图那样,不报错、屏也不变
-  fake('eips', `[ -f "${root}/eips_slow" ] && sleep 1\necho "$*" >> "${root}/eips.log"\n[ "$1" = -f ] && shift\n[ "$1" = -g ] || exit 0\n[ -f "${root}/eips_picky" ] && [ "$(grep -ao IDAT "$2" | wc -l)" -gt 1 ] && exit 0\ncp "$2" "${root}/screen.png"\ncp "$2" "${root}/fb0"\nexit 0`)
+  // 先换屏再记那一笔:用例是等到这一笔就去看屏的,反过来的话机器一忙看到的还是上一张
+  fake('eips', `[ -f "${root}/eips_slow" ] && sleep 1\ncall="$*"\n[ "$1" = -f ] && shift\nif [ "$1" = -g ] && ! { [ -f "${root}/eips_picky" ] && [ "$(grep -ao IDAT "$2" | wc -l)" -gt 1 ]; }; then\ncp "$2" "${root}/screen.png"\ncp "$2" "${root}/fb0"\nfi\necho "$call" >> "${root}/eips.log"\nexit 0`)
   // root/date 在 = 问「哪天几点几分」时照它答(换钟点、跨零点)
   fake('date', `if [ "$1" = '+%Y%m%d %H %M' ] && [ -f "${root}/date" ]; then cat "${root}/date"; else exec ${BUSYBOX ? `${BUSYBOX} date` : '/bin/date'} "$@"; fi`)
   fake('lipc-set-prop', 'exit 0')

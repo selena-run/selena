@@ -29,7 +29,7 @@ export const nodeCursorReady = (): boolean => cursorSdkReady(nodeCursorSdkRoot()
 /** `node` 后面跟的参数。 */
 export const nodeCursorHostArgv = (cmd: CursorHostCommand, root: string): string[] => [PROGRAM, CURSOR_HOST_ARG, ...cursorHostArgs(cmd, root)]
 
-const MISSING = '这台 VM 上还没有装 Cursor 组件。'
+const MISSING = '这台 VM 上还没有装 Grok Build 组件。'
 export const NODE_CURSOR_MISSING = `${MISSING}去「设置 → 连接 → 节点」点开这台节点,点「在那台机器上安装」。`
 
 function runHost(cmd: CursorHostCommand, root: string, timeout: number): Promise<{ err: Error | null; stdout: string; stderr: string }> {
@@ -43,7 +43,7 @@ const MIN_NODE = [22, 13] as const
 export function nodeTooOld(version: string): string | null {
   const [major = 0, minor = 0] = version.split('.').map(Number)
   if (major > MIN_NODE[0] || (major === MIN_NODE[0] && minor >= MIN_NODE[1])) return null
-  return `Cursor 要 Node.js ${MIN_NODE.join('.')} 以上,这台 VM 上是 ${version}。先在 VM 里升级 Node.js,再装一次。`
+  return `Grok Build 要 Node.js ${MIN_NODE.join('.')} 以上,这台 VM 上是 ${version}。先在 VM 里升级 Node.js,再装一次。`
 }
 
 let installer: CursorInstaller | null = null

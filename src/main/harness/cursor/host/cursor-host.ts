@@ -149,7 +149,7 @@ export function createCursorHost(opts: CursorHostOptions): CursorHost {
       .catch((e) => {
         // 装好了再来还能用,不留着失败的那次。
         sdkP = null
-        throw new HostError(CURSOR_RPC.noSdk, `Cursor SDK 加载不了:${errorText(e)}`)
+        throw new HostError(CURSOR_RPC.noSdk, `Grok Build SDK 加载不了:${errorText(e)}`)
       })
     return sdkP
   }
@@ -202,7 +202,7 @@ export function createCursorHost(opts: CursorHostOptions): CursorHost {
             const id = request.toolCallId
             if (!id || !a.shells.attached()) {
               if (id) notify('shell/ended', { agentId, toolCallId: id })
-              return { kind: 'rejected', reason: '这一版 Cursor 没接上 Selena 的密钥通道,用密钥或 sudo 密码的命令没有执行。' }
+              return { kind: 'rejected', reason: '这一版 Grok Build 没接上 Selena 的密钥通道,用密钥或 sudo 密码的命令没有执行。' }
             }
             a.shells.grant(id, shell)
           }
@@ -222,7 +222,7 @@ export function createCursorHost(opts: CursorHostOptions): CursorHost {
 
   function agentOf(agentId: string): HostAgent {
     const a = agents.get(agentId)
-    if (!a) throw new HostError(CURSOR_RPC.noAgent, `没有打开的 Cursor 会话 ${agentId}`)
+    if (!a) throw new HostError(CURSOR_RPC.noAgent, `没有打开的 Grok Build 会话 ${agentId}`)
     return a
   }
 
@@ -294,7 +294,7 @@ export function createCursorHost(opts: CursorHostOptions): CursorHost {
   }
 
   async function follow(agentId: string, a: HostAgent, turn: HostTurn, first: SdkRun, onMessage?: (m: Json) => void): Promise<void> {
-    let result: CursorTurnResult = { status: 'error', error: { message: 'Cursor 没有给出结果。' } }
+    let result: CursorTurnResult = { status: 'error', error: { message: 'Grok Build 没有给出结果。' } }
     const usages: CursorUsage[] = []
     let ms = 0
     let run: SdkRun | undefined = first
@@ -354,7 +354,7 @@ export function createCursorHost(opts: CursorHostOptions): CursorHost {
       p.agentId,
       p.turnId,
       async (a) => {
-        if (!a.agent.summarize) throw new HostError(CURSOR_RPC.sdk, '这个版本的 Cursor SDK 不能压缩上下文。', { message: '这个版本的 Cursor SDK 不能压缩上下文。' })
+        if (!a.agent.summarize) throw new HostError(CURSOR_RPC.sdk, '这个版本的 Grok Build SDK 不能压缩上下文。', { message: '这个版本的 Grok Build SDK 不能压缩上下文。' })
         return a.agent.summarize()
       },
       (m) => {
@@ -414,7 +414,7 @@ export function createCursorHost(opts: CursorHostOptions): CursorHost {
       else ac.signal.addEventListener('abort', stop, { once: true })
       const r = await run.wait()
       if (r.status !== 'finished') {
-        const info: CursorErrorInfo = r.error ?? { message: r.status === 'cancelled' ? '已停止' : 'Cursor 没有给出结果。' }
+        const info: CursorErrorInfo = r.error ?? { message: r.status === 'cancelled' ? '已停止' : 'Grok Build 没有给出结果。' }
         throw new HostError(CURSOR_RPC.sdk, info.message, info)
       }
       return { text: r.result || text, ...(r.structuredOutput !== undefined ? { structured: r.structuredOutput } : {}), ...(r.usage ? { usage: r.usage } : {}) }

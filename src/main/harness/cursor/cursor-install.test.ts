@@ -34,7 +34,7 @@ async function install(over: Partial<CursorInstallerDeps>) {
   return it.state()
 }
 
-describe('装 Cursor 的 SDK', () => {
+describe('装 Grok Build 的 SDK', () => {
   it('先装在旁边、加载过没问题才换过去', async () => {
     const at: string[] = []
     const s = await install({

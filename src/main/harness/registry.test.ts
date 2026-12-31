@@ -532,7 +532,7 @@ describe('同一台 VM 上的几条引擎记录', () => {
 
   it('还上不了执行节点的引擎配成了远程(盘上手改过)→ 抛人话,不拿 Claude 顶上', () => {
     table.push(row('odd', 'cursor', 'box'))
-    expect(() => driverForHarness('odd')).toThrow(/Cursor 还不能在远程执行节点上跑.*节点 odd/)
+    expect(() => driverForHarness('odd')).toThrow(/Grok Build 还不能在远程执行节点上跑.*节点 odd/)
     expect(sockets).toHaveLength(0)
   })
 
@@ -559,7 +559,7 @@ describe('同一台 VM 上的几条引擎记录', () => {
     await expect(remoteRuntimeProblem('b')).resolves.toBe('health 未就绪')
     await expect(remoteRuntimeProblem('nope')).resolves.toMatch(/没有这台远程节点/)
     table.push(row('odd', 'cursor', 'box'))
-    await expect(remoteRuntimeProblem('odd')).resolves.toMatch(/Cursor 还不能在远程执行节点上跑/)
+    await expect(remoteRuntimeProblem('odd')).resolves.toMatch(/Grok Build 还不能在远程执行节点上跑/)
   })
 
   it('没点模型时用哪个:远程的非 Claude 引擎也回账号上配的;Claude 一律 undefined(它有自己的回退)', () => {

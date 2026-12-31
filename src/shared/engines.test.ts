@@ -15,7 +15,7 @@ describe('引擎描述表(R4)', () => {
     expect(isHarnessRuntime(undefined)).toBe(false)
   })
 
-  it('能新建的是 Claude Code 和 Codex(Cursor 接上之前不放出)', () => {
+  it('能新建的是 Claude Code 和 Codex(Grok Build 接上之前不放出)', () => {
     expect(creatableRuntimes()).toEqual(['claude-code', 'codex'])
   })
 
@@ -32,14 +32,14 @@ describe('引擎描述表(R4)', () => {
 
   it('coerceHarness 不再丢新 runtime 的记录;不认识的照旧整条丢', () => {
     expect(coerceHarness({ id: 'cx', name: 'Codex', runtime: 'codex', location: 'local' })?.runtime).toBe('codex')
-    expect(coerceHarness({ id: 'cu', name: 'Cursor', runtime: 'cursor', location: 'local' })?.runtime).toBe('cursor')
+    expect(coerceHarness({ id: 'cu', name: 'Grok Build', runtime: 'cursor', location: 'local' })?.runtime).toBe('cursor')
     expect(coerceHarness({ id: 'g', name: 'G', runtime: 'gemini', location: 'local' })).toBeUndefined()
   })
 
   it('harnessWhere 读表里的显示名,不再把所有非 Claude 都说成 DeepSeek', () => {
     expect(harnessWhere({ id: 'cx', name: 'x', runtime: 'codex', location: 'local' })).toBe('Codex · 就地(本机进程)')
     expect(harnessWhere({ id: 'l', name: 'x', runtime: 'claude-code', location: 'local' })).toBe('Claude Code · 就地(本机进程)')
-    expect(engineLabel('cursor')).toBe('Cursor')
+    expect(engineLabel('cursor')).toBe('Grok Build')
   })
 
   it('pickMode(列表版)和 modeForEngine(按 runtime 查表)对每个引擎、每一档都落到同一档', () => {

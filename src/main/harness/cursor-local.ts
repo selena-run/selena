@@ -61,7 +61,7 @@ import type { EngineChild } from './engine-connection'
 import { localSessionMcp } from './local-session-mcp'
 import { npmInstall } from './node/npm-install'
 
-const NOT_INSTALLED = '这台 Mac 上还没装 Cursor 组件,去「设置 → 模型 → 引擎和账号」里点「安装」。'
+const NOT_INSTALLED = '这台 Mac 上还没装 Grok Build 组件,去「设置 → 模型 → 引擎和账号」里点「安装」。'
 
 /** 用户 shell 的环境(PATH 里才有 brew / npm);还没预热好就用进程自己的。 */
 const shellEnv = (): NodeJS.ProcessEnv => cachedShellEnv() ?? process.env

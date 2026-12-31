@@ -245,7 +245,7 @@ async function main() {
   const base = realpathSync(trackTemp(mkdtempSync(join(tmpdir(), 'selena-e2e-cursor-node-'))))
   const [root, home] = ['work', 'home'].map((d) => (mkdirSync(join(base, d)), join(base, d)))
   const lib = await loadClient(base)
-  const harness = { id: 'cun', name: 'VM 上的 Cursor', runtime: 'cursor', location: 'remote', transport: { kind: 'colima', profile: 'cun', localPort: PORT } }
+  const harness = { id: 'cun', name: 'VM 上的 Grok Build', runtime: 'cursor', location: 'remote', transport: { kind: 'colima', profile: 'cun', localPort: PORT } }
   const bin = fakeNpm(join(base, 'bin'))
   fakeSudo(bin, SUDO_PASS)
   // 命令在登录 shell 里跑,/etc/profile 会重写 PATH,只能写在用户那份里。
@@ -266,7 +266,7 @@ async function main() {
       const x = open(conn, dir)
       x.s.send('!say hi')
       await until(() => x.view(0).errors.length > 0, { timeout: 15_000, label: '没装时开会话要报错' })
-      has(x.view(0).errors.join(), '还没有装 Cursor 组件', '报的话')
+      has(x.view(0).errors.join(), '还没有装 Grok Build 组件', '报的话')
       x.s.end()
       eq((await rpc('engine.install', { runtime: 'cursor' })).phase, 'installing', '开始装')
       await until(async () => (await status()).install?.phase !== 'installing', { timeout: 30_000, label: '装完' })
@@ -295,7 +295,7 @@ async function main() {
       writeFileSync(join(home, '.cursor/sdk/approve'), '')
       const code = await new Promise((r) => p.once('exit', r))
       eq(code, 0, `登录命令的退出码(${out})`)
-      eq((await status()).login, { state: 'in', via: 'Cursor 账号 e2e@example.com', subscription: true }, '登录状态')
+      eq((await status()).login, { state: 'in', via: 'Grok Build 账号 e2e@example.com', subscription: true }, '登录状态')
       const models = await rpc('engine.models', { runtime: 'cursor' })
       ok(models.some((m) => m.id === 'fake-large'), `模型单子(${JSON.stringify(models)})`)
     })
@@ -569,7 +569,7 @@ async function main() {
       ok(!bad.ok && /没找到那一轮/.test(bad.error ?? ''), `认不出的切点(${JSON.stringify(bad)})`)
     })
 
-    await check('CUN29', '用量:节点扫得出这台机器上的 Cursor 用量,带着项目目录', async () => {
+    await check('CUN29', '用量:节点扫得出这台机器上的 Grok Build 用量,带着项目目录', async () => {
       const u = await rpc('usage.scanCursor', { sinceMs: Date.now() - 86_400_000, known: {} })
       const one = u.files.find((f) => f.path.includes(id))
       ok(one && one.digest.cwd === dir && !u.unreadable, `那段会话的一份(${JSON.stringify(u).slice(0, 300)})`)

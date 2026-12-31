@@ -284,8 +284,8 @@ export function AccountCard(
           {a.protocol === 'cursor' && (
             <span className="settings__hint">
               {a.kind === 'gateway'
-                ? 'Cursor 的个人 API key,在 Cursor 网站后台的 API keys 页建。只跟着每次请求交给 Cursor 组件,不写进它的配置。'
-                : 'Cursor 组件自己的登录,由它自己存、自己续,Selena 不读不写。'}
+                ? 'Grok Build 的个人 API key,在 cursor.com 后台的 API keys 页建。只跟着每次请求交给 Grok Build 组件,不写进它的配置。'
+                : 'Grok Build 组件自己的登录,由它自己存、自己续,Selena 不读不写。'}
             </span>
           )}
 
@@ -325,7 +325,7 @@ export function AccountCard(
                 <input
                   className="settings__input mcp__secret-input"
                   type="password"
-                  placeholder={tokStatus?.hasToken ? '已设置(留空不改)' : a.protocol === 'openai' ? 'OpenAI API key(sk-…)' : a.protocol === 'cursor' ? 'Cursor API key' : 'ANTHROPIC_AUTH_TOKEN'}
+                  placeholder={tokStatus?.hasToken ? '已设置(留空不改)' : a.protocol === 'openai' ? 'OpenAI API key(sk-…)' : a.protocol === 'cursor' ? 'Grok Build API key' : 'ANTHROPIC_AUTH_TOKEN'}
                   value={token}
                   disabled={tokStatus?.secureStorage === false}
                   onChange={(e) => setToken(e.target.value)}

@@ -1409,7 +1409,7 @@ describe('新项目绑哪台引擎(0-10)', () => {
     const rows = [
       { id: 'local', name: '本机', runtime: 'claude-code', location: 'local', ...(def === 'local' ? { isDefault: true } : {}) },
       { id: 'cx', name: 'Codex', runtime: 'codex', location: 'local', ...(def === 'cx' ? { isDefault: true } : {}) },
-      { id: 'cur', name: 'Cursor', runtime: 'cursor', location: 'local', ...(def === 'cur' ? { isDefault: true } : {}) },
+      { id: 'cur', name: 'Grok Build', runtime: 'cursor', location: 'local', ...(def === 'cur' ? { isDefault: true } : {}) },
       // 远程的 Claude Code(已实现的 runtime)—— 光靠 mock 的 DS(deepseek 未实现)钉不住 location 那道闸。
       {
         id: 'vm',

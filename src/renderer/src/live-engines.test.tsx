@@ -102,7 +102,7 @@ describe('useLiveEngines', () => {
   })
 })
 
-describe('engineOfNextTurn —— 项目从 Claude 换到 Cursor 之后,老对话的下一句归谁', () => {
+describe('engineOfNextTurn —— 项目从 Claude 换到 Grok Build 之后,老对话的下一句归谁', () => {
   const old = { ...tab('t1', 'claude-code'), sessionId: 's' }
   const next = (t: Parameters<typeof engineOfNextTurn>[0] = old) => engineOfNextTurn(t, 'cursor', got.live)
 

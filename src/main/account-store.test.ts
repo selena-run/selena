@@ -73,7 +73,7 @@ describe('createAccount / updateAccount / deleteAccount', () => {
     expect(updateAccount('s2', { baseUrl: 'https://x.example.com' }).ok).toBe(false)
   })
 
-  it('Cursor 的 key 账号没有服务地址、没有接入方式:填了就拒,存着的读进来就丢', () => {
+  it('Grok Build 的 key 账号没有服务地址、没有接入方式:填了就拒,存着的读进来就丢', () => {
     clean()
     const r = createAccount({ id: 'cu', name: 'cu', protocol: 'cursor', kind: 'gateway', models: {} })
     expect(r).toMatchObject({ ok: true, account: { protocol: 'cursor', kind: 'gateway' } })
